@@ -8,8 +8,7 @@ export default function IntelligencePulse() {
     const [submitted, setSubmitted] = useState(false);
 
     return (
-        <div className="relative z-50 w-full max-w-[420px] mx-auto bg-white border border-gray-200 rounded-none p-8 shadow-sm hover:shadow-md transition-all text-left animate-in fade-in slide-in-from-bottom-4 duration-1000 fill-mode-forwards">
-            {/* ── Subscription Module Section ── */}
+        <div className="relative z-50 w-full max-w-[420px] mx-auto bg-white border border-gray-300 rounded-none p-8 hover:border-gray-400 transition-colors text-left">
             <div>
                 <h3 className="text-sm font-sans font-bold text-gray-900 tracking-tight uppercase mb-6">
                     Daily Intelligence Brief

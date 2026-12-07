@@ -28,12 +28,8 @@ export default function ProfileClient({ storyData }: ProfileClientProps) {
 
     return (
         <div className="max-w-6xl mx-auto space-y-4 md:space-y-6 pt-6 md:pt-10 pb-12 md:pb-20 relative">
-            {/* ── Page Header ── */}
             <div className="pb-4 md:pb-6 border-b border-gray-200 mb-6 md:mb-8">
-                <div
-                    className="text-2xl md:text-3xl font-semibold text-gray-900 tracking-tight font-serif"
-                    style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-                >
+                <div className="text-2xl md:text-3xl font-semibold text-gray-900 tracking-tight font-serif">
                     {data.pageTitle}
                 </div>
                 <div className="mt-2 text-xs md:text-sm text-gray-400 font-light tracking-widest font-mono uppercase">
@@ -41,11 +37,10 @@ export default function ProfileClient({ storyData }: ProfileClientProps) {
                 </div>
             </div>
 
-            {/* ── Profile Layout ── */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
 
                 {/* Left/Center: Executive Bio (col-span-3) */}
-                <div className="md:col-span-3 bg-white border border-gray-300 rounded-none p-6 md:p-8 flex flex-col shadow-sm">
+                <div className="md:col-span-3 bg-white border border-gray-300 rounded-none p-6 md:p-8 flex flex-col">
                     <div>
                         <div className="flex items-center gap-2 mb-6 border-b border-gray-300 pb-4">
                             <Focus className="w-4 h-4 text-gray-900 flex-shrink-0" strokeWidth={1.2} />
@@ -77,7 +72,7 @@ export default function ProfileClient({ storyData }: ProfileClientProps) {
                 </div>
 
                 {/* Right: Publications (col-span-1) */}
-                <div className="md:col-span-1 bg-white border border-gray-300 rounded-none p-6 shadow-sm flex flex-col min-h-[400px]">
+                <div className="md:col-span-1 bg-white border border-gray-300 rounded-none p-6 flex flex-col min-h-[400px]">
                     <div className="flex items-center gap-2 mb-4 shrink-0 border-b border-gray-300 pb-4">
                         <Library className="w-4 h-4 text-gray-900 flex-shrink-0" strokeWidth={1.2} />
                         <div className="text-sm font-medium text-gray-900 font-mono tracking-widest uppercase">

@@ -4,22 +4,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
-  Layers,
   Sun,
   Moon,
   RotateCcw,
   ArrowLeft,
   X,
-  ChevronDown,
-  ChevronUp,
-  Anchor,
-  Cable,
-  Zap,
-  Shield,
-  BookOpen,
+  PanelLeftClose,
+  PanelLeftOpen,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   ALL_CORRIDOR_ASSETS,
@@ -53,8 +47,8 @@ const CARTO_DARK_MATTER_STYLE =
   'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 
 const CORRIDOR_BOUNDS: [[number, number], [number, number]] = [
-  [3.0, 11.5],
-  [76.0, 48.5],
+  [3.5, 11.5],
+  [75.5, 48.0],
 ];
 
 const MAX_BOUNDS: [[number, number], [number, number]] = [
@@ -86,6 +80,7 @@ const LAYER_MAP_IDS: Record<LayerKey, string[]> = {
   railways: [
     'rail-casing',
     'rail-built-line',
+    'rail-built-ties',
     'rail-construction-line',
     'rail-not-built-line',
     'rail-hubs-symbol',
@@ -159,7 +154,11 @@ const INTERACTIVE_LAYER_IDS = [
   'security-zones-fill',
 ];
 
-function suppressBasemapClutter(map: maplibregl.Map) {
+/**
+ * Strip noisy road, POI, city, and building layers and harmonize land/water
+ * fills with the website's #F9FAFB academic paper palette.
+ */
+function harmonizeEditorialBasemap(map: maplibregl.Map, isDark: boolean) {
   const style = map.getStyle();
   if (!style?.layers) return;
 
@@ -188,7 +187,23 @@ function suppressBasemapClutter(map: maplibregl.Map) {
       try {
         map.setLayoutProperty(layer.id, 'visibility', 'none');
       } catch {
-        // Ignore layers that cannot be toggled
+        // Ignore immutable layers
+      }
+      continue;
+    }
+
+    // Subtle paper & ink retinting in light mode to match #F9FAFB site design
+    if (!isDark) {
+      try {
+        if (layer.type === 'background') {
+          map.setPaintProperty(layer.id, 'background-color', '#f4f5f4');
+        } else if (layer.id === 'water' && layer.type === 'fill') {
+          map.setPaintProperty(layer.id, 'fill-color', '#e4eaee');
+        } else if (/boundary_country/i.test(layer.id) && layer.type === 'line') {
+          map.setPaintProperty(layer.id, 'line-color', '#c6cdd4');
+        }
+      } catch {
+        // Ignore paint properties unsupported by a given style layer
       }
     }
   }
@@ -212,27 +227,27 @@ function detectLabelFont(map: maplibregl.Map): string[] {
 function getHoverSummary(asset: CorridorAsset): string {
   switch (asset.kind) {
     case 'port':
-      return `${asset.country} · ${asset.maxAnnualCapacity}`;
+      return `${asset.country} — ${asset.maxAnnualCapacity}`;
     case 'maritime-leg':
       return asset.status;
     case 'rail-hub':
-      return `${asset.hubType} · ${asset.country}`;
+      return `${asset.hubType} (${asset.country})`;
     case 'railway':
       return asset.statusLabel;
     case 'subsea-cable':
-      return `${asset.designCapacity} · ${asset.supplier}`;
+      return `${asset.designCapacity} — ${asset.supplier}`;
     case 'data-center':
-      return `${asset.operationalItLoadMW} → ${asset.outlook2030MW} (2030)`;
+      return `${asset.operationalItLoadMW} operational (2030: ${asset.outlook2030MW})`;
     case 'cloud-incident':
-      return `${asset.date} · ${asset.location}`;
+      return `${asset.date}, ${asset.location}`;
     case 'energy-hub':
-      return `${asset.region} · ${asset.renewableInfrastructure}`;
+      return `${asset.region} — ${asset.renewableInfrastructure}`;
     case 'pipeline':
-      return `${asset.fuelType} · ${asset.operational ? 'Operational' : 'Planned / Proposed'}`;
+      return `${asset.fuelType} (${asset.operational ? 'Operational' : 'Planned'})`;
     case 'hvdc':
-      return `${asset.capacityMW} · ${asset.route}`;
+      return `${asset.capacityMW} — ${asset.route}`;
     case 'chokepoint':
-      return 'Critical Strategic Bottleneck';
+      return 'Strategic maritime chokepoint';
     case 'security-mechanism':
       return asset.participants;
   }
@@ -257,13 +272,12 @@ export default function ImecMap() {
   const [selectedAsset, setSelectedAsset] = useState<CorridorAsset | null>(null);
   const [hoveredAsset, setHoveredAsset] = useState<CorridorAsset | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchFocused, setSearchFocused] = useState(false);
-  const [hudExpanded, setHudExpanded] = useState(true);
-  const [legendExpanded, setLegendExpanded] = useState(true);
-  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
-  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [legendOpen, setLegendOpen] = useState(true);
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
-  // Default: Pillar 1 (Transport & Logistics) + Chokepoints enabled for instant editorial clarity
+  // Default: Pillar I (Transport) + Chokepoints active for uncluttered first view
   const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
     maritime: true,
     ports: true,
@@ -280,28 +294,21 @@ export default function ImecMap() {
 
   const isDark = mapTheme === 'dark';
 
-  const getViewportPadding = useCallback(
-    (drawerOpen: boolean) => {
-      if (typeof window === 'undefined') {
-        return { top: 72, bottom: 72, left: 330, right: drawerOpen ? 400 : 48 };
-      }
-      if (window.innerWidth < 768) {
-        return {
-          top: 72,
-          bottom: drawerOpen ? Math.round(window.innerHeight * 0.56) : 84,
-          left: 20,
-          right: 20,
-        };
-      }
+  const getMapPadding = useCallback((drawerOpen: boolean) => {
+    if (typeof window === 'undefined') {
+      return { top: 48, bottom: 48, left: 48, right: 48 };
+    }
+    if (window.innerWidth < 768) {
       return {
-        top: 72,
-        bottom: 72,
-        left: hudExpanded ? 336 : 48,
-        right: drawerOpen ? 404 : 48,
+        top: 32,
+        bottom: drawerOpen ? Math.round(window.innerHeight * 0.56) : 56,
+        left: 20,
+        right: 20,
       };
-    },
-    [hudExpanded]
-  );
+    }
+    // Desktop panels are flex siblings, so canvas is already unobstructed
+    return { top: 44, bottom: 56, left: 44, right: 44 };
+  }, []);
 
   const focusAsset = useCallback(
     (asset: CorridorAsset) => {
@@ -309,25 +316,25 @@ export default function ImecMap() {
       if (!map) return;
 
       const target = getAssetFocusTarget(asset);
-      const padding = getViewportPadding(true);
+      const padding = getMapPadding(true);
 
       if (target.bounds) {
         map.fitBounds(target.bounds, {
           padding,
           maxZoom: 6.4,
-          duration: 850,
+          duration: 750,
         });
       } else {
         map.flyTo({
           center: target.center,
           zoom: target.zoom,
           padding,
-          duration: 850,
+          duration: 750,
           essential: true,
         });
       }
     },
-    [getViewportPadding]
+    [getMapPadding]
   );
 
   const resetCorridorView = useCallback(() => {
@@ -335,10 +342,10 @@ export default function ImecMap() {
     if (!map) return;
     setSelectedAsset(null);
     map.fitBounds(CORRIDOR_BOUNDS, {
-      padding: getViewportPadding(false),
-      duration: 800,
+      padding: getMapPadding(false),
+      duration: 700,
     });
-  }, [getViewportPadding]);
+  }, [getMapPadding]);
 
   const handleSelectAsset = useCallback(
     (asset: CorridorAsset, ensureVisible = false) => {
@@ -347,10 +354,13 @@ export default function ImecMap() {
         setLayers((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
       }
       setSelectedAsset(asset);
-      setMobileSheetOpen(false);
-      setMobileSearchOpen(false);
-      setSearchFocused(false);
-      focusAsset(asset);
+      setMobilePanelOpen(false);
+      setSearchOpen(false);
+      // Let layout settle if desktop right panel opens before flying
+      requestAnimationFrame(() => {
+        mapRef.current?.resize();
+        focusAsset(asset);
+      });
     },
     [focusAsset]
   );
@@ -370,7 +380,14 @@ export default function ImecMap() {
     });
   }, []);
 
-  // Build all GeoJSON layers onto MapLibre on load / theme switch
+  // Resize MapLibre cleanly whenever side panels toggle
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      mapRef.current?.resize();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [sidebarOpen, selectedAsset]);
+
   const layersStateRef = useRef(layers);
   const handleSelectRef = useRef(handleSelectAsset);
   useEffect(() => {
@@ -379,18 +396,18 @@ export default function ImecMap() {
   }, [layers, handleSelectAsset]);
 
   const mountCorridorLayers = useCallback((map: maplibregl.Map, dark: boolean) => {
-    suppressBasemapClutter(map);
+    harmonizeEditorialBasemap(map, dark);
     registerCorridorIcons(map, dark);
 
     const fontStack = detectLabelFont(map);
     const curLayers = layersStateRef.current;
     const vis = (k: LayerKey) => (curLayers[k] ? 'visible' : 'none');
 
-    const textColor = dark ? '#e2e8f0' : '#0f172a';
-    const textHalo = dark ? 'rgba(2, 6, 23, 0.9)' : 'rgba(255, 255, 255, 0.94)';
-    const casingColor = dark ? 'rgba(2, 6, 23, 0.72)' : 'rgba(255, 255, 255, 0.88)';
+    const textColor = dark ? '#e5e7eb' : '#111827';
+    const textHalo = dark ? 'rgba(17, 19, 24, 0.92)' : 'rgba(249, 250, 251, 0.95)';
+    const casingColor = dark ? 'rgba(17, 19, 24, 0.78)' : 'rgba(244, 245, 244, 0.9)';
 
-    // ── GeoJSON Sources ──
+    // ── GeoJSON Sources (spline-smoothed curves) ──
     map.addSource('src-maritime', { type: 'geojson', data: buildMaritimeGeoJson() });
     map.addSource('src-ports', { type: 'geojson', data: buildPortsGeoJson() });
     map.addSource('src-rail-hubs', { type: 'geojson', data: buildRailHubsGeoJson() });
@@ -409,15 +426,15 @@ export default function ImecMap() {
       data: { type: 'FeatureCollection', features: [] },
     });
 
-    // ── Pillar 4: Security Zones (lowest z-order fills) ──
+    // ── IV. Security Zones (subtle contour washes) ──
     map.addLayer({
       id: 'security-zones-fill',
       type: 'fill',
       source: 'src-security-zones',
       layout: { visibility: vis('securityZones') },
       paint: {
-        'fill-color': dark ? '#6366f1' : '#4f46e5',
-        'fill-opacity': dark ? 0.14 : 0.08,
+        'fill-color': dark ? '#9ca3af' : '#374151',
+        'fill-opacity': dark ? 0.08 : 0.045,
       },
     });
     map.addLayer({
@@ -426,14 +443,14 @@ export default function ImecMap() {
       source: 'src-security-zones',
       layout: { visibility: vis('securityZones') },
       paint: {
-        'line-color': dark ? '#818cf8' : '#4f46e5',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1, 7, 2],
-        'line-dasharray': [4, 3],
-        'line-opacity': 0.55,
+        'line-color': dark ? '#9ca3af' : '#4b5563',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 0.85, 7, 1.4],
+        'line-dasharray': [4, 4],
+        'line-opacity': 0.5,
       },
     });
 
-    // ── Pillar 1: Maritime Shipping Lanes ──
+    // ── I. Maritime Shipping Lanes (refined print weights) ──
     map.addLayer({
       id: 'maritime-suez-line',
       type: 'line',
@@ -445,10 +462,10 @@ export default function ImecMap() {
         'line-join': 'round',
       },
       paint: {
-        'line-color': dark ? '#64748b' : '#94a3b8',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.1, 7, 2.2],
-        'line-dasharray': [1.5, 3],
-        'line-opacity': dark ? 0.55 : 0.65,
+        'line-color': dark ? '#6b7280' : '#9ca3af',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.0, 7, 1.8],
+        'line-dasharray': [1.2, 2.8],
+        'line-opacity': 0.72,
       },
     });
     map.addLayer({
@@ -463,8 +480,8 @@ export default function ImecMap() {
       },
       paint: {
         'line-color': casingColor,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 3.6, 6, 5.8, 9, 7.2],
-        'line-opacity': 0.75,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 3.0, 6, 4.4, 9, 5.4],
+        'line-opacity': 0.7,
       },
     });
     map.addLayer({
@@ -478,10 +495,10 @@ export default function ImecMap() {
         'line-join': 'round',
       },
       paint: {
-        'line-color': dark ? '#38bdf8' : '#1d4e89',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.8, 6, 3.0, 9, 4.0],
-        'line-dasharray': [4.5, 2.5],
-        'line-opacity': 0.92,
+        'line-color': dark ? '#93c5fd' : '#1b365d',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.4, 6, 2.3, 9, 3.0],
+        'line-dasharray': [4.2, 2.4],
+        'line-opacity': 0.9,
       },
     });
     map.addLayer({
@@ -495,14 +512,14 @@ export default function ImecMap() {
         'line-join': 'round',
       },
       paint: {
-        'line-color': '#0d9488',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.4, 6, 2.5, 9, 3.4],
-        'line-dasharray': [3, 2.5],
+        'line-color': dark ? '#5eead4' : '#2a6f68',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.2, 6, 2.0, 9, 2.6],
+        'line-dasharray': [3.0, 2.2],
         'line-opacity': 0.85,
       },
     });
 
-    // ── Pillar 2: Subsea Cables ──
+    // ── II. Subsea Cables (delicate TeleGeography-style curves) ──
     map.addLayer({
       id: 'cables-casing',
       type: 'line',
@@ -514,8 +531,8 @@ export default function ImecMap() {
       },
       paint: {
         'line-color': casingColor,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 3.0, 7, 5.0],
-        'line-opacity': 0.55,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 2.4, 7, 3.6],
+        'line-opacity': 0.5,
       },
     });
     map.addLayer({
@@ -529,9 +546,9 @@ export default function ImecMap() {
         'line-join': 'round',
       },
       paint: {
-        'line-color': dark ? '#22d3ee' : '#0284c7',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.5, 6, 2.5, 9, 3.4],
-        'line-opacity': 0.85,
+        'line-color': dark ? '#7dd3fc' : '#35607a',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.15, 6, 1.85, 9, 2.4],
+        'line-opacity': 0.84,
       },
     });
     map.addLayer({
@@ -545,14 +562,14 @@ export default function ImecMap() {
         'line-join': 'round',
       },
       paint: {
-        'line-color': dark ? '#67e8f9' : '#0369a1',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.3, 6, 2.2, 9, 3.0],
-        'line-dasharray': [2.5, 2.5],
-        'line-opacity': 0.82,
+        'line-color': dark ? '#bae6fd' : '#5b829b',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.05, 6, 1.65, 9, 2.2],
+        'line-dasharray': [2.2, 2.2],
+        'line-opacity': 0.8,
       },
     });
 
-    // ── Pillar 3: Energy Pipelines & HVDC Interconnectors ──
+    // ── III. Energy Pipelines & HVDC Interconnectors ──
     map.addLayer({
       id: 'pipelines-op-line',
       type: 'line',
@@ -564,9 +581,9 @@ export default function ImecMap() {
         'line-join': 'round',
       },
       paint: {
-        'line-color': dark ? '#fb923c' : '#c2410c',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 2.2, 6, 3.6, 9, 4.6],
-        'line-opacity': 0.92,
+        'line-color': dark ? '#fdba74' : '#8c4a27',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.8, 6, 2.8, 9, 3.4],
+        'line-opacity': 0.9,
       },
     });
     map.addLayer({
@@ -580,8 +597,8 @@ export default function ImecMap() {
         'line-join': 'round',
       },
       paint: {
-        'line-color': dark ? '#fdba74' : '#ea580c',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.5, 6, 2.6, 9, 3.5],
+        'line-color': dark ? '#fed7aa' : '#a8643e',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.3, 6, 2.1, 9, 2.8],
         'line-dasharray': [4, 2.5],
         'line-opacity': 0.82,
       },
@@ -597,9 +614,9 @@ export default function ImecMap() {
         'line-join': 'round',
       },
       paint: {
-        'line-color': dark ? '#34d399' : '#059669',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 2.2, 6, 3.6, 9, 4.6],
-        'line-opacity': 0.95,
+        'line-color': dark ? '#6ee7b7' : '#2d6a4f',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.8, 6, 2.8, 9, 3.4],
+        'line-opacity': 0.92,
       },
     });
     map.addLayer({
@@ -613,14 +630,14 @@ export default function ImecMap() {
         'line-join': 'round',
       },
       paint: {
-        'line-color': dark ? '#6ee7b7' : '#10b981',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.5, 6, 2.6, 9, 3.4],
-        'line-dasharray': [3, 2],
-        'line-opacity': 0.85,
+        'line-color': dark ? '#a7f3d0' : '#4a8569',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.25, 6, 2.0, 9, 2.6],
+        'line-dasharray': [3, 2.2],
+        'line-opacity': 0.82,
       },
     });
 
-    // ── Pillar 1: Overland Railways (Built / Under Construction / Missing Gaps) ──
+    // ── I. Overland Railways (authentic dual-stroke rail symbology) ──
     map.addLayer({
       id: 'rail-casing',
       type: 'line',
@@ -632,10 +649,11 @@ export default function ImecMap() {
       },
       paint: {
         'line-color': casingColor,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 4.2, 6, 6.4, 9, 8.0],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 3.6, 6, 5.2, 9, 6.4],
         'line-opacity': 0.85,
       },
     });
+    // Built rail base line
     map.addLayer({
       id: 'rail-built-line',
       type: 'line',
@@ -643,14 +661,33 @@ export default function ImecMap() {
       filter: ['==', ['get', 'operationalStatus'], 'built'],
       layout: {
         visibility: vis('railways'),
-        'line-cap': 'round',
+        'line-cap': 'butt',
         'line-join': 'round',
       },
       paint: {
-        'line-color': dark ? '#f8fafc' : '#1e293b',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 2.3, 6, 3.8, 9, 4.8],
+        'line-color': dark ? '#f3f4f6' : '#111827',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 2.0, 6, 3.2, 9, 4.0],
       },
     });
+    // Subtle inner rail dashes (classic print atlas railway track look)
+    map.addLayer({
+      id: 'rail-built-ties',
+      type: 'line',
+      source: 'src-railways',
+      filter: ['==', ['get', 'operationalStatus'], 'built'],
+      layout: {
+        visibility: vis('railways'),
+        'line-cap': 'butt',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': dark ? '#111318' : '#f9fafb',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 0.8, 6, 1.3, 9, 1.6],
+        'line-dasharray': [2.2, 2.6],
+        'line-opacity': 0.85,
+      },
+    });
+    // Under construction (Hafeet Rail ~40%)
     map.addLayer({
       id: 'rail-construction-line',
       type: 'line',
@@ -662,11 +699,12 @@ export default function ImecMap() {
         'line-join': 'round',
       },
       paint: {
-        'line-color': '#d97706',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 2.2, 6, 3.6, 9, 4.6],
-        'line-dasharray': [4, 2],
+        'line-color': dark ? '#fbbf24' : '#9a6324',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.8, 6, 2.8, 9, 3.6],
+        'line-dasharray': [4.5, 2.2],
       },
     });
+    // Missing cross-border & Aqaba rail gaps
     map.addLayer({
       id: 'rail-not-built-line',
       type: 'line',
@@ -678,22 +716,22 @@ export default function ImecMap() {
         'line-join': 'round',
       },
       paint: {
-        'line-color': dark ? '#fb7185' : '#be123c',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.9, 6, 3.2, 9, 4.2],
-        'line-dasharray': [2.2, 2.2],
+        'line-color': dark ? '#f87171' : '#9b2226',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.6, 6, 2.6, 9, 3.4],
+        'line-dasharray': [2.0, 2.2],
       },
     });
 
-    // ── Hover / Selection Highlight Layers ──
+    // ── Sober Selection / Hover Highlight ──
     map.addLayer({
       id: 'highlight-line',
       type: 'line',
       source: 'src-highlight',
       filter: ['==', ['geometry-type'], 'LineString'],
       paint: {
-        'line-color': dark ? '#facc15' : '#0ea5e9',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 6.5, 8, 10],
-        'line-opacity': 0.42,
+        'line-color': dark ? '#ffffff' : '#111827',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 5.2, 8, 7.6],
+        'line-opacity': dark ? 0.24 : 0.16,
       },
     });
     map.addLayer({
@@ -702,16 +740,14 @@ export default function ImecMap() {
       source: 'src-highlight',
       filter: ['==', ['geometry-type'], 'Point'],
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2.5, 13, 8, 18],
-        'circle-color': dark ? 'rgba(56, 189, 248, 0.22)' : 'rgba(14, 165, 233, 0.18)',
-        'circle-stroke-width': 2.2,
-        'circle-stroke-color': dark ? '#38bdf8' : '#0284c7',
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2.5, 10.5, 8, 14],
+        'circle-color': 'transparent',
+        'circle-stroke-width': 1.6,
+        'circle-stroke-color': dark ? '#f3f4f6' : '#111827',
       },
     });
 
-    // ── Point Symbol Layers (Collision-Aware + Zoom-Dependent Labels) ──
-
-    // 1. Maritime Ports (tiered zoom visibility & collision rules)
+    // ── Point Symbol Layers (Collision-Aware + Zoom-Tiered Labels) ──
     map.addLayer({
       id: 'ports-symbol',
       type: 'symbol',
@@ -726,10 +762,9 @@ export default function ImecMap() {
           2.5,
           ['case', ['==', ['get', 'tier'], 1], 0.78, ['==', ['get', 'tier'], 2], 0.62, 0.5],
           6,
-          ['case', ['==', ['get', 'tier'], 1], 1.05, 0.88],
+          ['case', ['==', ['get', 'tier'], 1], 1.0, 0.85],
         ],
         'icon-allow-overlap': ['step', ['zoom'], false, 5.2, true],
-        'icon-ignore-placement': false,
         'symbol-sort-key': ['get', 'tier'],
         'text-field': [
           'step',
@@ -741,20 +776,19 @@ export default function ImecMap() {
           ['get', 'shortLabel'],
         ],
         'text-font': fontStack,
-        'text-size': ['interpolate', ['linear'], ['zoom'], 2.8, 10, 6, 11.5],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 2.8, 9.5, 6, 11],
         'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
-        'text-radial-offset': 0.95,
+        'text-radial-offset': 0.9,
         'text-optional': true,
         'text-allow-overlap': false,
       },
       paint: {
         'text-color': textColor,
         'text-halo-color': textHalo,
-        'text-halo-width': 1.8,
+        'text-halo-width': 1.6,
       },
     });
 
-    // 2. Rail Hubs & Border Gaps
     map.addLayer({
       id: 'rail-hubs-symbol',
       type: 'symbol',
@@ -763,9 +797,9 @@ export default function ImecMap() {
       layout: {
         visibility: vis('railways'),
         'icon-image': ['get', 'icon'],
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 3.4, 0.65, 7, 0.95],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 3.4, 0.68, 7, 0.95],
         'icon-allow-overlap': false,
-        'text-field': ['step', ['zoom'], '', 4.4, ['get', 'shortLabel']],
+        'text-field': ['step', ['zoom'], '', 4.5, ['get', 'shortLabel']],
         'text-font': fontStack,
         'text-size': 9.5,
         'text-variable-anchor': ['bottom', 'top', 'right', 'left'],
@@ -773,13 +807,12 @@ export default function ImecMap() {
         'text-optional': true,
       },
       paint: {
-        'text-color': dark ? '#cbd5e1' : '#334155',
+        'text-color': dark ? '#d1d5db' : '#374151',
         'text-halo-color': textHalo,
-        'text-halo-width': 1.6,
+        'text-halo-width': 1.5,
       },
     });
 
-    // 3. Data Centre Ecosystems (Table 5)
     map.addLayer({
       id: 'datacenters-symbol',
       type: 'symbol',
@@ -787,23 +820,22 @@ export default function ImecMap() {
       layout: {
         visibility: vis('datacenters'),
         'icon-image': 'icon-dc',
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.72, 6, 0.98],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.72, 6, 0.95],
         'icon-allow-overlap': true,
-        'text-field': ['step', ['zoom'], ['get', 'shortLabel'], 2.5, ['get', 'shortLabel']],
+        'text-field': ['get', 'shortLabel'],
         'text-font': fontStack,
-        'text-size': ['interpolate', ['linear'], ['zoom'], 2.8, 9.5, 6, 11],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 2.8, 9.5, 6, 10.5],
         'text-variable-anchor': ['top', 'bottom', 'right', 'left'],
-        'text-radial-offset': 1.0,
+        'text-radial-offset': 0.95,
         'text-optional': true,
       },
       paint: {
-        'text-color': dark ? '#7dd3fc' : '#0369a1',
+        'text-color': dark ? '#7dd3fc' : '#2b526b',
         'text-halo-color': textHalo,
-        'text-halo-width': 1.8,
+        'text-halo-width': 1.6,
       },
     });
 
-    // 4. 2026 GCC Cloud Incidents (Table 7)
     map.addLayer({
       id: 'incidents-symbol',
       type: 'symbol',
@@ -811,23 +843,22 @@ export default function ImecMap() {
       layout: {
         visibility: vis('incidents'),
         'icon-image': 'icon-incident',
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.78, 6, 1.05],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.8, 6, 1.0],
         'icon-allow-overlap': true,
         'text-field': ['step', ['zoom'], '', 4.3, ['get', 'shortLabel']],
         'text-font': fontStack,
         'text-size': 9.5,
         'text-variable-anchor': ['top', 'right', 'left', 'bottom'],
-        'text-radial-offset': 1.05,
+        'text-radial-offset': 1.0,
         'text-optional': true,
       },
       paint: {
-        'text-color': dark ? '#fca5a5' : '#b91c1c',
+        'text-color': dark ? '#f87171' : '#9b2226',
         'text-halo-color': textHalo,
-        'text-halo-width': 1.8,
+        'text-halo-width': 1.6,
       },
     });
 
-    // 5. Energy & Hydrogen Export Hubs (Table 8A)
     map.addLayer({
       id: 'energy-hubs-symbol',
       type: 'symbol',
@@ -835,23 +866,22 @@ export default function ImecMap() {
       layout: {
         visibility: vis('energyHubs'),
         'icon-image': 'icon-energy-hub',
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.78, 6, 1.02],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.78, 6, 1.0],
         'icon-allow-overlap': true,
         'text-field': ['get', 'shortLabel'],
         'text-font': fontStack,
-        'text-size': 10,
+        'text-size': 9.5,
         'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
-        'text-radial-offset': 1.05,
+        'text-radial-offset': 1.0,
         'text-optional': true,
       },
       paint: {
-        'text-color': dark ? '#6ee7b7' : '#047857',
+        'text-color': dark ? '#6ee7b7' : '#2d6a4f',
         'text-halo-color': textHalo,
-        'text-halo-width': 1.8,
+        'text-halo-width': 1.6,
       },
     });
 
-    // 6. Security Mechanism Anchors (Table 10)
     map.addLayer({
       id: 'security-anchors-symbol',
       type: 'symbol',
@@ -859,23 +889,22 @@ export default function ImecMap() {
       layout: {
         visibility: vis('securityZones'),
         'icon-image': 'icon-security',
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.72, 6, 0.96],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.72, 6, 0.95],
         'icon-allow-overlap': false,
-        'text-field': ['step', ['zoom'], ['get', 'shortLabel'], 2.5, ['get', 'shortLabel']],
+        'text-field': ['get', 'shortLabel'],
         'text-font': fontStack,
         'text-size': 9.5,
         'text-variable-anchor': ['bottom', 'top', 'left', 'right'],
-        'text-radial-offset': 1.0,
+        'text-radial-offset': 0.95,
         'text-optional': true,
       },
       paint: {
-        'text-color': dark ? '#c7d2fe' : '#3730a3',
+        'text-color': dark ? '#d1d5db' : '#374151',
         'text-halo-color': textHalo,
-        'text-halo-width': 1.8,
+        'text-halo-width': 1.6,
       },
     });
 
-    // 7. Strategic Chokepoints (always top-most alert symbol)
     map.addLayer({
       id: 'chokepoints-symbol',
       type: 'symbol',
@@ -883,29 +912,29 @@ export default function ImecMap() {
       layout: {
         visibility: vis('chokepoints'),
         'icon-image': 'icon-chokepoint',
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.78, 6, 1.05],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.78, 6, 1.0],
         'icon-allow-overlap': true,
         'text-field': ['get', 'shortLabel'],
         'text-font': fontStack,
-        'text-size': 10,
+        'text-size': 9.5,
         'text-variable-anchor': ['bottom', 'top', 'right', 'left'],
-        'text-radial-offset': 1.1,
+        'text-radial-offset': 1.05,
         'text-optional': true,
       },
       paint: {
-        'text-color': dark ? '#fca5a5' : '#991b1b',
+        'text-color': dark ? '#f87171' : '#9b2226',
         'text-halo-color': textHalo,
-        'text-halo-width': 2.0,
+        'text-halo-width': 1.8,
       },
     });
   }, []);
 
   const mountRef = useRef(mountCorridorLayers);
-  const paddingRef = useRef(getViewportPadding);
+  const paddingRef = useRef(getMapPadding);
   useEffect(() => {
     mountRef.current = mountCorridorLayers;
-    paddingRef.current = getViewportPadding;
-  }, [mountCorridorLayers, getViewportPadding]);
+    paddingRef.current = getMapPadding;
+  }, [mountCorridorLayers, getMapPadding]);
 
   // Initialize MapLibre once
   useEffect(() => {
@@ -933,25 +962,22 @@ export default function ImecMap() {
       closeButton: false,
       closeOnClick: false,
       className: 'imec-hover-popup',
-      offset: 12,
+      offset: 10,
     });
     popupRef.current = popup;
     mapRef.current = map;
     loadedThemeRef.current = 'light';
 
-    const onLoad = () => {
+    map.on('load', () => {
       mountRef.current(map, loadedThemeRef.current === 'dark');
       setMapReady(true);
       map.fitBounds(CORRIDOR_BOUNDS, {
         padding: paddingRef.current(false),
         duration: 0,
       });
-    };
+    });
 
-    map.on('load', onLoad);
-
-    // Unified pointer hover + click across all interactive corridor layers
-    const handleMouseMove = (e: maplibregl.MapMouseEvent) => {
+    map.on('mousemove', (e: maplibregl.MapMouseEvent) => {
       const activeIds = INTERACTIVE_LAYER_IDS.filter((id) => {
         if (!map.getLayer(id)) return false;
         return map.getLayoutProperty(id, 'visibility') !== 'none';
@@ -980,20 +1006,20 @@ export default function ImecMap() {
       popup
         .setLngLat(e.lngLat)
         .setHTML(`
-          <div style="font-family:var(--font-mono);font-size:8.5px;text-transform:uppercase;letter-spacing:0.14em;color:#94a3b8;margin-bottom:2px;">
+          <div style="font-family:var(--font-mono);font-size:8.5px;text-transform:uppercase;letter-spacing:0.12em;color:#6b7280;margin-bottom:2px;">
             ${escapeHtml(ASSET_KIND_LABELS[asset.kind])}
           </div>
-          <div style="font-family:var(--font-sans);font-size:12px;font-weight:600;color:#f8fafc;line-height:1.3;">
+          <div style="font-family:var(--font-serif);font-size:13px;font-weight:600;color:#111827;line-height:1.25;">
             ${escapeHtml(asset.name)}
           </div>
-          <div style="font-family:var(--font-mono);font-size:9.5px;color:#cbd5e1;margin-top:3px;">
+          <div style="font-family:var(--font-mono);font-size:9.5px;color:#4b5563;margin-top:3px;">
             ${escapeHtml(getHoverSummary(asset))}
           </div>
         `)
         .addTo(map);
-    };
+    });
 
-    const handleClick = (e: maplibregl.MapMouseEvent) => {
+    map.on('click', (e: maplibregl.MapMouseEvent) => {
       const activeIds = INTERACTIVE_LAYER_IDS.filter((id) => {
         if (!map.getLayer(id)) return false;
         return map.getLayoutProperty(id, 'visibility') !== 'none';
@@ -1009,10 +1035,7 @@ export default function ImecMap() {
         popup.remove();
         handleSelectRef.current(asset, false);
       }
-    };
-
-    map.on('mousemove', handleMouseMove);
-    map.on('click', handleClick);
+    });
 
     return () => {
       popup.remove();
@@ -1022,22 +1045,20 @@ export default function ImecMap() {
     };
   }, []);
 
-  // Switch between CARTO Positron (Light) & CARTO Dark Matter (Dark)
+  // Theme switch
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (loadedThemeRef.current === mapTheme) return;
 
     loadedThemeRef.current = mapTheme;
-    const styleUrl =
-      mapTheme === 'dark' ? CARTO_DARK_MATTER_STYLE : CARTO_POSITRON_STYLE;
-    map.setStyle(styleUrl);
+    map.setStyle(mapTheme === 'dark' ? CARTO_DARK_MATTER_STYLE : CARTO_POSITRON_STYLE);
     map.once('style.load', () => {
       mountRef.current(map, mapTheme === 'dark');
     });
   }, [mapTheme, mapReady]);
 
-  // Sync layer visibility instantly
+  // Layer visibility sync
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -1052,7 +1073,7 @@ export default function ImecMap() {
     });
   }, [layers, mapReady]);
 
-  // Sync hover / selection highlight halo
+  // Highlight halo sync
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -1061,7 +1082,7 @@ export default function ImecMap() {
     src.setData(buildHighlightGeoJson(hoveredAsset ?? selectedAsset));
   }, [hoveredAsset, selectedAsset, mapReady]);
 
-  // Universal Search across all 12 asset categories
+  // Universal Search across all corridor assets
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
@@ -1077,560 +1098,538 @@ export default function ImecMap() {
     }).slice(0, 12);
   }, [searchQuery]);
 
-  // Glassmorphic Theme Helpers
-  const glass = isDark
-    ? 'bg-slate-950/84 border-slate-800/90 text-slate-100'
-    : 'bg-white/86 border-slate-200/90 text-slate-900';
-  const muted = isDark ? 'text-slate-400' : 'text-slate-500';
-  const divider = isDark ? 'border-slate-800/80' : 'border-slate-200/80';
+  // Flat editorial surface classes matching DESIGN.md
+  const panelBg = isDark ? 'bg-[#111318] text-neutral-100' : 'bg-white text-gray-900';
+  const barBg = isDark ? 'bg-[#111318] text-neutral-100' : 'bg-gray-50 text-gray-900';
+  const rule = isDark ? 'border-neutral-800' : 'border-gray-300';
+  const subRule = isDark ? 'border-neutral-800/70' : 'border-gray-200';
+  const muted = isDark ? 'text-neutral-400' : 'text-gray-500';
 
-  const pillarControls: {
+  const pillars: {
     id: string;
-    title: string;
-    icon: React.ReactNode;
-    accent: string;
+    heading: string;
     items: { key: LayerKey; label: string; swatch: React.ReactNode }[];
   }[] = [
     {
       id: 'transport',
-      title: '1 · Transport & Logistics',
-      icon: <Anchor className="w-3.5 h-3.5" />,
-      accent: isDark ? 'text-sky-300' : 'text-slate-800',
+      heading: 'I. Transport & Logistics',
       items: [
         {
           key: 'maritime',
-          label: 'Maritime Sea Lanes (East / West / Suez)',
-          swatch: <span className="w-4 border-t-2 border-dashed border-[#1d4e89]" />,
+          label: 'Maritime shipping lanes',
+          swatch: (
+            <svg width="20" height="8" aria-hidden="true">
+              <line x1="0" y1="4" x2="20" y2="4" stroke={isDark ? '#93c5fd' : '#1b365d'} strokeWidth="1.6" strokeDasharray="4 2" />
+            </svg>
+          ),
         },
         {
           key: 'ports',
-          label: 'Ports (23 · Core, Oman Bypass, Levant)',
-          swatch: <span className="w-2.5 h-2.5 rounded-full bg-[#0f2942] border border-white" />,
+          label: 'Ports (23 nodes)',
+          swatch: (
+            <svg width="20" height="8" aria-hidden="true">
+              <circle cx="10" cy="4" r="3" fill={isDark ? '#e5e7eb' : '#1b365d'} />
+            </svg>
+          ),
         },
         {
           key: 'railways',
-          label: 'Overland Rail & Cross-Border Gaps',
-          swatch: <span className="w-4 border-t-2 border-slate-800 dark:border-slate-200" />,
+          label: 'Overland rail & border gaps',
+          swatch: (
+            <svg width="20" height="8" aria-hidden="true">
+              <line x1="0" y1="4" x2="20" y2="4" stroke={isDark ? '#f3f4f6' : '#111827'} strokeWidth="2.2" />
+              <line x1="0" y1="4" x2="20" y2="4" stroke={isDark ? '#111318' : '#ffffff'} strokeWidth="0.9" strokeDasharray="2 2.5" />
+            </svg>
+          ),
         },
       ],
     },
     {
       id: 'digital',
-      title: '2 · Digital & Data Connectivity',
-      icon: <Cable className="w-3.5 h-3.5" />,
-      accent: isDark ? 'text-cyan-300' : 'text-sky-800',
+      heading: 'II. Digital Connectivity',
       items: [
         {
           key: 'cables',
-          label: 'Subsea Cable Systems (8 · Table 4)',
-          swatch: <span className="w-4 border-t-2 border-sky-600" />,
+          label: 'Subsea cable systems (8)',
+          swatch: (
+            <svg width="20" height="8" aria-hidden="true">
+              <line x1="0" y1="4" x2="20" y2="4" stroke={isDark ? '#7dd3fc' : '#35607a'} strokeWidth="1.5" />
+            </svg>
+          ),
         },
         {
           key: 'datacenters',
-          label: 'Data Centre Ecosystems (9 · Table 5)',
-          swatch: <span className="w-2.5 h-2.5 rounded-[2px] bg-sky-600" />,
+          label: 'Data centre ecosystems (9)',
+          swatch: (
+            <svg width="20" height="8" aria-hidden="true">
+              <rect x="7" y="1" width="6" height="6" fill={isDark ? '#7dd3fc' : '#35607a'} />
+            </svg>
+          ),
         },
         {
           key: 'incidents',
-          label: '2026 GCC Cloud Incidents (Table 7)',
-          swatch: <span className="w-2.5 h-2.5 rotate-45 bg-red-600" />,
+          label: '2026 GCC cloud incidents',
+          swatch: (
+            <svg width="20" height="8" aria-hidden="true">
+              <circle cx="10" cy="4" r="3" fill="none" stroke={isDark ? '#f87171' : '#9b2226'} strokeWidth="1.4" />
+              <circle cx="10" cy="4" r="1.2" fill={isDark ? '#f87171' : '#9b2226'} />
+            </svg>
+          ),
         },
       ],
     },
     {
       id: 'energy',
-      title: '3 · Energy Integration',
-      icon: <Zap className="w-3.5 h-3.5" />,
-      accent: isDark ? 'text-emerald-300' : 'text-emerald-800',
+      heading: 'III. Energy Integration',
       items: [
         {
           key: 'energyHubs',
-          label: 'H₂ / Ammonia & PV Hubs (4 · Table 8A)',
-          swatch: <span className="w-2.5 h-2.5 rounded-sm bg-emerald-600" />,
+          label: 'H2 / ammonia & PV hubs (4)',
+          swatch: (
+            <svg width="20" height="8" aria-hidden="true">
+              <polygon points="10,0.5 13.5,4 10,7.5 6.5,4" fill={isDark ? '#6ee7b7' : '#2d6a4f'} />
+            </svg>
+          ),
         },
         {
           key: 'pipelines',
-          label: 'Crude & H₂ Pipelines (4 · Table 8B)',
-          swatch: <span className="w-4 border-t-2 border-dashed border-orange-700" />,
+          label: 'Crude & H2 pipelines (4)',
+          swatch: (
+            <svg width="20" height="8" aria-hidden="true">
+              <line x1="0" y1="4" x2="20" y2="4" stroke={isDark ? '#fdba74' : '#8c4a27'} strokeWidth="1.6" strokeDasharray="4 2" />
+            </svg>
+          ),
         },
         {
           key: 'hvdc',
-          label: 'HVDC Grid Interconnectors (7 · Table 9)',
-          swatch: <span className="w-4 border-t-2 border-emerald-600" />,
+          label: 'HVDC interconnectors (7)',
+          swatch: (
+            <svg width="20" height="8" aria-hidden="true">
+              <line x1="0" y1="4" x2="20" y2="4" stroke={isDark ? '#6ee7b7' : '#2d6a4f'} strokeWidth="1.6" />
+            </svg>
+          ),
         },
       ],
     },
     {
       id: 'security',
-      title: '4 · Security & Chokepoints',
-      icon: <Shield className="w-3.5 h-3.5" />,
-      accent: isDark ? 'text-rose-300' : 'text-rose-800',
+      heading: 'IV. Security & Chokepoints',
       items: [
         {
           key: 'chokepoints',
-          label: 'Maritime Chokepoints (Hormuz / Bab / Suez)',
-          swatch: <span className="w-2.5 h-2.5 rotate-45 bg-red-700" />,
+          label: 'Maritime chokepoints (3)',
+          swatch: (
+            <svg width="20" height="8" aria-hidden="true">
+              <polygon points="10,0.5 13.5,4 10,7.5 6.5,4" fill="none" stroke={isDark ? '#f87171' : '#9b2226'} strokeWidth="1.4" />
+            </svg>
+          ),
         },
         {
           key: 'securityZones',
-          label: 'Defense & Security Frameworks (8 · Table 10)',
-          swatch: <span className="w-2.5 h-2.5 rounded-full bg-indigo-600" />,
+          label: 'Security frameworks (8)',
+          swatch: (
+            <svg width="20" height="8" aria-hidden="true">
+              <line x1="0" y1="4" x2="20" y2="4" stroke={isDark ? '#9ca3af' : '#4b5563'} strokeWidth="1.2" strokeDasharray="3 3" />
+            </svg>
+          ),
         },
       ],
     },
   ];
 
-  const renderPillarMatrix = () => (
-    <div className="space-y-3">
-      {pillarControls.map((pillar) => {
+  const renderLayerList = () => (
+    <div>
+      {pillars.map((pillar) => {
         const keys = pillar.items.map((i) => i.key);
-        const activeCount = keys.filter((k) => layers[k]).length;
+        const allOn = keys.every((k) => layers[k]);
         return (
-          <div
-            key={pillar.id}
-            className={`rounded-lg border p-2.5 ${
-              isDark ? 'bg-slate-900/55 border-slate-800/80' : 'bg-slate-50/75 border-slate-200/80'
-            }`}
-          >
+          <section key={pillar.id} className={`py-3.5 px-4 border-b last:border-b-0 ${subRule}`}>
             <div className="flex items-center justify-between mb-2">
+              <h2 className={`font-mono text-[9.5px] uppercase tracking-[0.14em] font-semibold ${muted}`}>
+                {pillar.heading}
+              </h2>
               <button
                 type="button"
                 onClick={() => togglePillar(keys)}
-                className={`flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.12em] font-bold cursor-pointer ${pillar.accent}`}
+                className={`font-mono text-[9px] uppercase tracking-wider underline-offset-2 hover:underline cursor-pointer ${muted}`}
               >
-                {pillar.icon}
-                <span>{pillar.title}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => togglePillar(keys)}
-                className={`font-mono text-[8.5px] uppercase px-1.5 py-0.5 rounded border cursor-pointer transition-colors ${
-                  activeCount > 0
-                    ? isDark
-                      ? 'bg-sky-500/20 border-sky-500/40 text-sky-200'
-                      : 'bg-slate-900 border-slate-900 text-white'
-                    : isDark
-                      ? 'border-slate-700 text-slate-400 hover:text-slate-200'
-                      : 'border-slate-300 text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                {activeCount}/{keys.length}
+                {allOn ? 'Hide' : 'All'}
               </button>
             </div>
             <div className="space-y-1">
               {pillar.items.map((item) => {
-                const on = layers[item.key];
+                const checked = layers[item.key];
                 return (
                   <button
                     key={item.key}
                     type="button"
                     onClick={() => toggleLayer(item.key)}
-                    className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left transition-all cursor-pointer ${
-                      on
+                    className={`w-full flex items-center justify-between gap-2 py-1 text-left cursor-pointer group ${
+                      checked
                         ? isDark
-                          ? 'bg-slate-800/90 text-slate-100'
-                          : 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200'
+                          ? 'text-neutral-100'
+                          : 'text-gray-900'
                         : isDark
-                          ? 'text-slate-400 hover:bg-slate-800/40'
-                          : 'text-slate-500 hover:bg-white/70'
+                          ? 'text-neutral-500 hover:text-neutral-300'
+                          : 'text-gray-500 hover:text-gray-800'
                     }`}
                   >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <span className="w-4 flex items-center justify-center shrink-0">
-                        {item.swatch}
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-3 h-3 border shrink-0 flex items-center justify-center transition-colors ${
+                          checked
+                            ? isDark
+                              ? 'bg-neutral-100 border-neutral-100'
+                              : 'bg-gray-900 border-gray-900'
+                            : isDark
+                              ? 'border-neutral-600 bg-transparent'
+                              : 'border-gray-400 bg-white'
+                        }`}
+                      >
+                        {checked && (
+                          <span
+                            className={`w-1.5 h-1.5 ${isDark ? 'bg-neutral-950' : 'bg-white'}`}
+                          />
+                        )}
                       </span>
-                      <span className="text-[11px] font-sans truncate">{item.label}</span>
+                      <span className="text-[12px] font-sans truncate">{item.label}</span>
                     </span>
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 transition-colors ${
-                        on
-                          ? isDark
-                            ? 'bg-sky-400'
-                            : 'bg-slate-900'
-                          : isDark
-                            ? 'bg-slate-700'
-                            : 'bg-slate-300'
-                      }`}
-                    />
+                    <span className="shrink-0 opacity-90">{item.swatch}</span>
                   </button>
                 );
               })}
             </div>
-          </div>
+          </section>
         );
       })}
 
-      {/* Table 1 Bilateral Goods Trade Strip */}
-      <div
-        className={`rounded-lg border p-2.5 ${
-          isDark ? 'bg-slate-900/55 border-slate-800/80' : 'bg-slate-50/75 border-slate-200/80'
-        }`}
-      >
-        <div className={`font-mono text-[8.5px] uppercase tracking-[0.14em] font-bold mb-2 ${muted}`}>
-          Table 1 · Goods Trade Anchors (2026)
+      {/* Table 1 Bilateral Trade Flows (clean print table) */}
+      <section className={`py-3.5 px-4 ${isDark ? 'bg-[#151820]' : 'bg-gray-50'}`}>
+        <div className={`font-mono text-[9px] uppercase tracking-[0.14em] mb-2 ${muted}`}>
+          Goods Trade Volume (Table 1)
         </div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {TRADE_FLOWS.map((tf) => (
-            <div
-              key={tf.id}
-              title={`${tf.corridor}: ${tf.balance}`}
-              className={`rounded-md p-1.5 border text-center ${
-                isDark ? 'bg-slate-950/70 border-slate-800' : 'bg-white border-slate-200/80'
-              }`}
-            >
-              <div className={`font-mono text-[8px] uppercase ${muted}`}>{tf.corridor}</div>
-              <div className="font-mono text-[10.5px] font-bold mt-0.5">{tf.volume}</div>
-            </div>
-          ))}
-        </div>
-      </div>
+        <table className="w-full text-[11.5px] font-mono tabular-nums">
+          <tbody>
+            {TRADE_FLOWS.map((tf) => (
+              <tr
+                key={tf.id}
+                title={`${tf.corridor}: ${tf.balance}`}
+                className={`border-b last:border-b-0 ${subRule}`}
+              >
+                <td className={`py-1.5 ${muted}`}>{tf.corridor}</td>
+                <td className="py-1.5 text-right font-semibold">{tf.volume}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
     </div>
   );
 
-  const renderLegendItems = () => (
-    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10px] font-sans">
+  const renderMapKey = () => (
+    <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[10.5px] font-sans">
       <div className="flex items-center gap-2">
-        <span className="w-5 border-t-2 border-dashed border-[#1d4e89] dark:border-sky-400" />
-        <span className="truncate">IMEC Maritime Leg</span>
+        <svg width="18" height="6" className="shrink-0" aria-hidden="true">
+          <line x1="0" y1="3" x2="18" y2="3" stroke={isDark ? '#93c5fd' : '#1b365d'} strokeWidth="1.6" strokeDasharray="4 2" />
+        </svg>
+        <span className="truncate">Maritime corridor</span>
       </div>
       <div className="flex items-center gap-2">
-        <span className="w-5 border-t-2 border-dotted border-slate-400" />
-        <span className="truncate">Legacy Suez Route</span>
+        <svg width="18" height="6" className="shrink-0" aria-hidden="true">
+          <line x1="0" y1="3" x2="18" y2="3" stroke="#9ca3af" strokeWidth="1.2" strokeDasharray="1.5 2.5" />
+        </svg>
+        <span className="truncate">Suez route</span>
       </div>
       <div className="flex items-center gap-2">
-        <span className="w-5 border-t-2 border-slate-800 dark:border-slate-100" />
-        <span className="truncate">Built Rail (UAE/KSA/IL)</span>
+        <svg width="18" height="6" className="shrink-0" aria-hidden="true">
+          <line x1="0" y1="3" x2="18" y2="3" stroke={isDark ? '#f3f4f6' : '#111827'} strokeWidth="2.2" />
+          <line x1="0" y1="3" x2="18" y2="3" stroke={isDark ? '#111318' : '#ffffff'} strokeWidth="0.9" strokeDasharray="2 2.5" />
+        </svg>
+        <span className="truncate">Built railway</span>
       </div>
       <div className="flex items-center gap-2">
-        <span className="w-5 border-t-2 border-dashed border-amber-600" />
-        <span className="truncate">Hafeet Rail (~40%)</span>
+        <svg width="18" height="6" className="shrink-0" aria-hidden="true">
+          <line x1="0" y1="3" x2="18" y2="3" stroke={isDark ? '#fbbf24' : '#9a6324'} strokeWidth="1.7" strokeDasharray="4 2" />
+        </svg>
+        <span className="truncate">Under construction</span>
       </div>
       <div className="flex items-center gap-2">
-        <span className="w-5 border-t-2 border-dashed border-rose-700" />
-        <span className="truncate">Missing Rail Gap</span>
+        <svg width="18" height="6" className="shrink-0" aria-hidden="true">
+          <line x1="0" y1="3" x2="18" y2="3" stroke={isDark ? '#f87171' : '#9b2226'} strokeWidth="1.6" strokeDasharray="2 2" />
+        </svg>
+        <span className="truncate">Missing rail link</span>
       </div>
       <div className="flex items-center gap-2">
-        <span className="w-5 border-t-2 border-sky-600" />
-        <span className="truncate">Subsea Cable</span>
+        <svg width="18" height="6" className="shrink-0" aria-hidden="true">
+          <line x1="0" y1="3" x2="18" y2="3" stroke={isDark ? '#7dd3fc' : '#35607a'} strokeWidth="1.4" />
+        </svg>
+        <span className="truncate">Subsea cable</span>
       </div>
       <div className="flex items-center gap-2">
-        <span className="w-2.5 h-2.5 rounded-full bg-[#0f2942] dark:bg-sky-400 inline-block shrink-0" />
-        <span className="truncate">Core / Bypass Port</span>
+        <svg width="18" height="8" className="shrink-0" aria-hidden="true">
+          <circle cx="5" cy="4" r="2.8" fill={isDark ? '#e5e7eb' : '#1b365d'} />
+          <circle cx="13" cy="4" r="2.8" fill="none" stroke={isDark ? '#5eead4' : '#2a6f68'} strokeWidth="1.4" />
+        </svg>
+        <span className="truncate">Core / bypass port</span>
       </div>
       <div className="flex items-center gap-2">
-        <span className="w-2.5 h-2.5 rotate-45 bg-red-700 inline-block shrink-0" />
-        <span className="truncate">Chokepoint / Strike</span>
+        <svg width="18" height="8" className="shrink-0" aria-hidden="true">
+          <polygon points="9,0.5 12.5,4 9,7.5 5.5,4" fill="none" stroke={isDark ? '#f87171' : '#9b2226'} strokeWidth="1.4" />
+        </svg>
+        <span className="truncate">Chokepoint</span>
       </div>
     </div>
   );
 
   return (
     <div
-      className={`w-full h-full relative overflow-hidden select-none ${
-        isDark ? 'bg-[#090d16]' : 'bg-[#f4f5f7]'
+      className={`w-full h-full flex flex-col overflow-hidden select-none ${
+        isDark ? 'bg-[#0e1015] text-neutral-100' : 'bg-gray-50 text-gray-900'
       }`}
     >
-      {/* ── Full-Bleed MapLibre Canvas ── */}
-      <div ref={mapContainerRef} className="w-full h-full absolute inset-0" />
-
-      {/* ── Top-Right Unified Utility Bar (Desktop & Mobile — Never Overlaps Drawer) ── */}
-      <div
-        className={`fixed top-3 right-3 z-[470] flex items-center gap-1.5 pointer-events-auto transition-all`}
-      >
-        {/* Mobile Search Button */}
-        <button
-          type="button"
-          onClick={() => {
-            setMobileSearchOpen((v) => !v);
-            setMobileSheetOpen(false);
-          }}
-          aria-label="Search assets"
-          className={`md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border backdrop-blur-xl shadow-md cursor-pointer ${glass}`}
-        >
-          <Search className="w-4 h-4" />
-        </button>
-
-        {/* Reset Corridor View */}
-        <button
-          type="button"
-          onClick={resetCorridorView}
-          title="Reset Corridor View"
-          className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border backdrop-blur-xl shadow-md font-mono text-[9.5px] uppercase tracking-wider font-semibold transition-colors cursor-pointer ${glass} ${
-            isDark ? 'hover:bg-slate-900' : 'hover:bg-white'
-          }`}
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Reset View</span>
-        </button>
-
-        {/* Light / Dark Editorial Toggle */}
-        <button
-          type="button"
-          onClick={() => setMapTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-          title={isDark ? 'Switch to Light Editorial Basemap' : 'Switch to Dark Matter Basemap'}
-          aria-label="Toggle basemap theme"
-          className={`inline-flex items-center justify-center w-9 h-9 rounded-lg border backdrop-blur-xl shadow-md transition-colors cursor-pointer ${glass} ${
-            isDark ? 'hover:bg-slate-900' : 'hover:bg-white'
-          }`}
-        >
-          {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-slate-700" />}
-        </button>
-
-        {/* Back to Home */}
-        <Link
-          href="/"
-          className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border backdrop-blur-xl shadow-md font-mono text-[9.5px] uppercase tracking-wider font-semibold transition-colors ${glass} ${
-            isDark ? 'hover:bg-slate-900' : 'hover:bg-white'
-          }`}
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Back</span>
-        </Link>
-      </div>
-
-      {/* ── Mobile Compact Title Pill (Top-Left on Mobile) ── */}
-      <div
-        className={`md:hidden fixed top-3 left-3 z-[450] h-9 px-3 rounded-lg border backdrop-blur-xl shadow-md flex items-center gap-2 pointer-events-auto ${glass}`}
-      >
-        <span className="w-2 h-2 rounded-full bg-sky-600 shrink-0" />
-        <span className="font-serif font-bold text-xs tracking-tight">IMEC 2026</span>
-      </div>
-
-      {/* ── Mobile Floating Search Overlay ── */}
-      <AnimatePresence>
-        {mobileSearchOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            className={`md:hidden fixed top-14 inset-x-3 z-[475] rounded-xl border backdrop-blur-xl shadow-xl p-3 pointer-events-auto ${glass}`}
+      {/* ── Architectural Top Bar (matches app/layout.tsx) ── */}
+      <header className={`h-12 px-4 border-b flex items-center justify-between gap-3 shrink-0 z-[480] ${barBg} ${rule}`}>
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] hover:underline underline-offset-4 shrink-0"
           >
-            <div className="relative">
-              <Search className={`w-3.5 h-3.5 absolute left-2.5 top-2.5 ${muted}`} />
-              <input
-                type="text"
-                autoFocus
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search ports, rail, cables, energy, security..."
-                className={`w-full pl-8 pr-8 py-2 rounded-lg border text-xs font-sans focus:outline-none ${
-                  isDark
-                    ? 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-500'
-                    : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                }`}
-              />
+            <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.5} />
+            <span className="hidden sm:inline">IMEC Radar</span>
+          </Link>
+          <span className={`h-4 w-px shrink-0 ${isDark ? 'bg-neutral-800' : 'bg-gray-300'}`} />
+          <h1 className="font-serif font-semibold text-[14px] sm:text-[15px] tracking-tight truncate">
+            Corridor Infrastructure & Security Readiness
+          </h1>
+          <span className={`hidden lg:inline font-mono text-[9.5px] uppercase tracking-[0.14em] ${muted}`}>
+            June 2026
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Mobile Layers Button */}
+          <button
+            type="button"
+            onClick={() => setMobilePanelOpen((v) => !v)}
+            className={`md:hidden inline-flex items-center gap-1.5 h-8 px-2.5 border font-mono text-[10px] uppercase tracking-wider cursor-pointer rounded-none ${panelBg} ${rule}`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={1.5} />
+            <span>Layers</span>
+          </button>
+
+          {/* Reset Corridor View */}
+          <button
+            type="button"
+            onClick={resetCorridorView}
+            title="Reset corridor extent"
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 border font-mono text-[10px] uppercase tracking-[0.12em] transition-colors cursor-pointer rounded-none ${panelBg} ${rule} ${
+              isDark ? 'hover:border-neutral-600' : 'hover:border-gray-500'
+            }`}
+          >
+            <RotateCcw className="w-3 h-3" strokeWidth={1.5} />
+            <span className="hidden sm:inline">Reset View</span>
+          </button>
+
+          {/* Light / Dark Paper Toggle */}
+          <button
+            type="button"
+            onClick={() => setMapTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+            aria-label="Toggle map contrast theme"
+            title={isDark ? 'Switch to Light Paper basemap' : 'Switch to Dark basemap'}
+            className={`inline-flex items-center justify-center w-8 h-8 border transition-colors cursor-pointer rounded-none ${panelBg} ${rule} ${
+              isDark ? 'hover:border-neutral-600' : 'hover:border-gray-500'
+            }`}
+          >
+            {isDark ? <Sun className="w-3.5 h-3.5" strokeWidth={1.5} /> : <Moon className="w-3.5 h-3.5" strokeWidth={1.5} />}
+          </button>
+        </div>
+      </header>
+
+      {/* ── Main Workspace: Left Index Rail | Map Canvas | Right Detail Panel ── */}
+      <div className="flex-1 flex min-h-0 relative">
+        {/* Desktop Left Index Panel */}
+        {sidebarOpen && (
+          <aside
+            aria-label="Corridor layer controls"
+            className={`hidden md:flex w-[290px] h-full shrink-0 border-r flex-col overflow-hidden ${panelBg} ${rule}`}
+          >
+            {/* Search Input */}
+            <div className={`px-4 py-3 border-b shrink-0 relative ${subRule}`}>
+              <div className="relative">
+                <Search className={`w-3.5 h-3.5 absolute left-2.5 top-2.5 ${muted}`} strokeWidth={1.5} />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onFocus={() => setSearchOpen(true)}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Find port, rail, cable, energy, pact..."
+                  className={`w-full pl-8 pr-7 py-1.5 border text-[12px] font-sans rounded-none focus:outline-none ${
+                    isDark
+                      ? 'bg-[#171a21] border-neutral-700 text-neutral-100 placeholder-neutral-500 focus:border-neutral-500'
+                      : 'bg-gray-50 border-gray-300 text-gray-900 placeholder-gray-400 focus:border-gray-900 focus:bg-white'
+                  }`}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className={`absolute right-2 top-2 cursor-pointer ${muted}`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {searchOpen && searchResults.length > 0 && (
+                <div
+                  className={`absolute left-4 right-4 top-[calc(100%-6px)] z-50 max-h-64 overflow-y-auto border brutalist-scrollbar ${panelBg} ${rule}`}
+                >
+                  {searchResults.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSelectAsset(item, true)}
+                      className={`w-full px-3 py-2 text-left border-b last:border-b-0 flex items-center justify-between gap-2 text-[11.5px] cursor-pointer ${subRule} ${
+                        isDark ? 'hover:bg-neutral-800/80' : 'hover:bg-gray-100'
+                      }`}
+                    >
+                      <span className="font-sans truncate">{item.name}</span>
+                      <span className={`font-mono text-[8.5px] uppercase shrink-0 ${muted}`}>
+                        {ASSET_KIND_LABELS[item.kind]}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 4-Pillar Index */}
+            <div className="flex-1 overflow-y-auto brutalist-scrollbar">
+              {renderLayerList()}
+            </div>
+          </aside>
+        )}
+
+        {/* Center Map Canvas */}
+        <div className="flex-1 h-full relative min-w-0">
+          <div ref={mapContainerRef} className="w-full h-full absolute inset-0" />
+
+          {/* Desktop Collapse / Expand Sidebar Toggle */}
+          <button
+            type="button"
+            onClick={() => setSidebarOpen((v) => !v)}
+            title={sidebarOpen ? 'Hide layer index' : 'Show layer index'}
+            aria-label={sidebarOpen ? 'Hide layer index' : 'Show layer index'}
+            className={`hidden md:inline-flex items-center justify-center w-8 h-8 border absolute top-3 left-3 z-[420] cursor-pointer rounded-none transition-colors ${panelBg} ${rule} ${
+              isDark ? 'hover:border-neutral-500' : 'hover:border-gray-600'
+            }`}
+          >
+            {sidebarOpen ? (
+              <PanelLeftClose className="w-3.5 h-3.5" strokeWidth={1.5} />
+            ) : (
+              <PanelLeftOpen className="w-3.5 h-3.5" strokeWidth={1.5} />
+            )}
+          </button>
+
+          {/* Desktop Flat Paper Map Key (Bottom-Left) */}
+          <div
+            className={`hidden md:block absolute bottom-3 left-3 z-[420] w-[284px] border rounded-none ${panelBg} ${rule}`}
+          >
+            <button
+              type="button"
+              onClick={() => setLegendOpen((v) => !v)}
+              className={`w-full px-3 py-1.5 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] cursor-pointer ${muted}`}
+            >
+              <span>Key</span>
+              <span>{legendOpen ? '−' : '+'}</span>
+            </button>
+            {legendOpen && (
+              <div className={`px-3 py-2.5 border-t ${subRule}`}>
+                {renderMapKey()}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right Detail Panel (Desktop flex rail / Mobile bottom sheet) */}
+        <AssetDetailDrawer
+          asset={selectedAsset}
+          isDark={isDark}
+          onClose={() => setSelectedAsset(null)}
+          onFocus={focusAsset}
+        />
+
+        {/* Mobile Full-Width Flat Layers & Search Sheet */}
+        {mobilePanelOpen && (
+          <div
+            className={`md:hidden fixed inset-x-0 bottom-0 top-12 z-[470] flex flex-col overflow-hidden border-t ${panelBg} ${rule}`}
+          >
+            <div className={`px-4 py-3 border-b flex items-center justify-between gap-2 shrink-0 ${rule}`}>
+              <div className="relative flex-1">
+                <Search className={`w-3.5 h-3.5 absolute left-2.5 top-2.5 ${muted}`} strokeWidth={1.5} />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Find port, rail, cable, energy, pact..."
+                  className={`w-full pl-8 pr-7 py-1.5 border text-[12px] font-sans rounded-none focus:outline-none ${
+                    isDark
+                      ? 'bg-[#171a21] border-neutral-700 text-neutral-100 placeholder-neutral-500'
+                      : 'bg-gray-50 border-gray-300 text-gray-900 placeholder-gray-400'
+                  }`}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className={`absolute right-2 top-2 ${muted}`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setMobileSearchOpen(false);
-                }}
-                aria-label="Close search"
-                className={`absolute right-2 top-2 p-0.5 ${muted}`}
+                onClick={() => setMobilePanelOpen(false)}
+                aria-label="Close layers"
+                className={`p-1.5 border ${rule}`}
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-            {searchResults.length > 0 && (
-              <div className={`mt-2 max-h-56 overflow-y-auto divide-y ${divider}`}>
+
+            {searchResults.length > 0 ? (
+              <div className="flex-1 overflow-y-auto">
                 {searchResults.map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectAsset(item, true)}
-                    className="w-full py-2 px-1.5 text-left flex items-center justify-between gap-2 text-xs"
+                    className={`w-full px-4 py-3 text-left border-b last:border-b-0 flex items-center justify-between gap-2 text-[12.5px] ${subRule}`}
                   >
-                    <span className="font-medium truncate">{item.name}</span>
-                    <span className={`font-mono text-[8.5px] uppercase shrink-0 ${muted}`}>
+                    <span className="font-sans truncate">{item.name}</span>
+                    <span className={`font-mono text-[9px] uppercase shrink-0 ${muted}`}>
                       {ASSET_KIND_LABELS[item.kind]}
                     </span>
                   </button>
                 ))}
               </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto brutalist-scrollbar">
+                {renderLayerList()}
+                <div className={`px-4 py-3.5 border-t ${subRule}`}>
+                  <div className={`font-mono text-[9px] uppercase tracking-[0.14em] mb-2 ${muted}`}>
+                    Key
+                  </div>
+                  {renderMapKey()}
+                </div>
+              </div>
             )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ── Desktop Floating Left Control HUD (4-Pillar Filter + Search) ── */}
-      <aside
-        aria-label="IMEC Corridor Controls"
-        className={`hidden md:flex fixed top-3 left-3 z-[450] w-[312px] max-h-[calc(100vh-140px)] flex-col rounded-xl border backdrop-blur-xl shadow-xl pointer-events-auto overflow-hidden ${glass}`}
-      >
-        {/* Editorial Title Header */}
-        <div className={`px-4 py-3 border-b flex items-center justify-between gap-2 shrink-0 ${divider}`}>
-          <div>
-            <div className={`font-mono text-[8.5px] uppercase tracking-[0.18em] font-semibold ${muted}`}>
-              IMEC Readiness Atlas · June 2026
-            </div>
-            <h1 className="font-serif font-bold text-[15px] leading-tight mt-0.5">
-              Indo-Mediterranean Corridor
-            </h1>
-          </div>
-          <button
-            type="button"
-            onClick={() => setHudExpanded((v) => !v)}
-            aria-label={hudExpanded ? 'Collapse layers panel' : 'Expand layers panel'}
-            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-              isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
-            }`}
-          >
-            {hudExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-        </div>
-
-        {/* Universal Search */}
-        <div className={`px-3.5 py-2.5 border-b shrink-0 relative ${divider}`}>
-          <div className="relative">
-            <Search className={`w-3.5 h-3.5 absolute left-2.5 top-2.5 ${muted}`} />
-            <input
-              type="text"
-              value={searchQuery}
-              onFocus={() => setSearchFocused(true)}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Jump to port, rail, cable, hub, pact..."
-              className={`w-full pl-8 pr-7 py-1.5 rounded-lg border text-[11.5px] font-sans focus:outline-none transition-colors ${
-                isDark
-                  ? 'bg-slate-900/90 border-slate-700/90 text-slate-100 placeholder-slate-500 focus:border-sky-500'
-                  : 'bg-white/95 border-slate-200 text-slate-900 placeholder-slate-400 focus:border-slate-400'
-              }`}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className={`absolute right-2 top-2 cursor-pointer ${muted}`}
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {searchFocused && searchResults.length > 0 && (
-            <div
-              className={`mt-1.5 max-h-56 overflow-y-auto rounded-lg border shadow-lg divide-y brutalist-scrollbar ${
-                isDark
-                  ? 'bg-slate-950 border-slate-800 divide-slate-800/80'
-                  : 'bg-white border-slate-200 divide-slate-100'
-              }`}
-            >
-              {searchResults.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleSelectAsset(item, true)}
-                  className={`w-full px-2.5 py-2 text-left flex items-center justify-between gap-2 text-[11px] cursor-pointer transition-colors ${
-                    isDark ? 'hover:bg-slate-900' : 'hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="font-medium truncate">{item.name}</span>
-                  <span
-                    className={`font-mono text-[8px] uppercase px-1.5 py-0.5 rounded border shrink-0 ${
-                      isDark
-                        ? 'bg-slate-900 border-slate-700 text-slate-400'
-                        : 'bg-slate-50 border-slate-200 text-slate-500'
-                    }`}
-                  >
-                    {ASSET_KIND_LABELS[item.kind]}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* 4-Pillar Controls */}
-        {hudExpanded && (
-          <div className="flex-1 overflow-y-auto px-3.5 py-3 brutalist-scrollbar">
-            {renderPillarMatrix()}
-          </div>
-        )}
-      </aside>
-
-      {/* ── Desktop Compact Bottom-Left Legend ── */}
-      <div
-        className={`hidden md:block fixed bottom-3 left-3 z-[440] w-[312px] rounded-xl border backdrop-blur-xl shadow-lg pointer-events-auto overflow-hidden ${glass}`}
-      >
-        <button
-          type="button"
-          onClick={() => setLegendExpanded((v) => !v)}
-          className={`w-full px-3.5 py-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] font-bold cursor-pointer ${muted}`}
-        >
-          <span className="flex items-center gap-1.5">
-            <BookOpen className="w-3 h-3" />
-            Cartographic Legend
-          </span>
-          {legendExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-        </button>
-        {legendExpanded && (
-          <div className={`px-3.5 pb-2.5 pt-1 border-t ${divider}`}>
-            {renderLegendItems()}
           </div>
         )}
       </div>
-
-      {/* ── Mobile Floating Bottom Pill ("Layers & Legend") ── */}
-      {!selectedAsset && !mobileSheetOpen && (
-        <div className="md:hidden fixed bottom-4 inset-x-0 z-[450] flex justify-center pointer-events-none">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileSheetOpen(true);
-              setMobileSearchOpen(false);
-            }}
-            className={`pointer-events-auto inline-flex items-center gap-2 px-4 py-2.5 rounded-full border backdrop-blur-xl shadow-xl font-mono text-[10px] uppercase tracking-[0.14em] font-semibold cursor-pointer ${glass}`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>4-Pillar Layers & Legend</span>
-          </button>
-        </div>
-      )}
-
-      {/* ── Mobile Slide-Up Layers & Legend Sheet ── */}
-      <AnimatePresence>
-        {mobileSheetOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: 40 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 40 }}
-            transition={{ duration: 0.2 }}
-            className={`md:hidden fixed inset-x-3 bottom-3 z-[465] max-h-[68vh] rounded-2xl border backdrop-blur-xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto ${glass}`}
-          >
-            <div className={`px-4 py-3 border-b flex items-center justify-between shrink-0 ${divider}`}>
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] font-bold flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5" />
-                4-Pillar Corridor Controls
-              </span>
-              <button
-                type="button"
-                onClick={() => setMobileSheetOpen(false)}
-                aria-label="Close layers sheet"
-                className={`p-1 rounded-lg ${muted}`}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3 brutalist-scrollbar">
-              {renderPillarMatrix()}
-              <div className={`rounded-lg border p-3 ${isDark ? 'border-slate-800 bg-slate-900/50' : 'border-slate-200 bg-slate-50/75'}`}>
-                <div className={`font-mono text-[8.5px] uppercase tracking-[0.14em] font-bold mb-2 ${muted}`}>
-                  Legend
-                </div>
-                {renderLegendItems()}
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ── Glassmorphic Asset Detail Drawer (Desktop Right / Mobile Bottom Sheet) ── */}
-      <AssetDetailDrawer
-        asset={selectedAsset}
-        isDark={isDark}
-        onClose={() => setSelectedAsset(null)}
-        onFocus={focusAsset}
-      />
     </div>
   );
 }

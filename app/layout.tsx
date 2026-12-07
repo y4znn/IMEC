@@ -5,8 +5,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
 import './globals.css';
-import { DefenseProvider } from '@/components/DefenseContext';
-import CRTOverlay from '@/components/CRTOverlay';
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
@@ -32,63 +30,54 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <meta name="description" content="IMEC Radar Intelligence Platform — India-Middle East-Europe Economic Corridor Analysis" />
             </head>
             <body className="min-h-screen bg-gray-50 text-gray-900 font-serif antialiased overflow-x-hidden">
-                <DefenseProvider>
-                    {/* ── Navigation Bar ── */}
-                    <header className="relative z-50 bg-gray-50 border-b border-gray-300">
-                        <div className="max-w-7xl mx-auto px-4 md:px-6 pt-1.5 pb-1 flex flex-col md:flex-row md:items-end justify-between gap-6">
-                            <div className="flex flex-col py-0 min-w-0 flex-1">
-                                <Link href="/" className="group inline-block">
-                                    <h1 className="text-4xl md:text-5xl font-sans font-bold tracking-tighter leading-tight text-gray-900 animate-in fade-in slide-in-from-bottom-4 duration-1000 ease-out fill-mode-forwards">
-                                        IMEC Radar
-                                    </h1>
-                                </Link>
-                                <div className="mt-0 hidden sm:block">
-                                </div>
-                            </div>
-
-                            {/* Desktop Navigation */}
-                            <nav className="hidden md:flex items-center gap-2 mb-0.5" aria-label="Primary navigation">
-                                <NavLink href="/map" label="Corridor Map" current={pathname} />
-                                <NavLink href="/profile" label="Researcher Profile" current={pathname} />
-                            </nav>
-
-                            {/* Mobile Menu Button */}
-                            <button
-                                className="md:hidden p-2 text-gray-700 hover:text-gray-900 transition-colors absolute top-6 right-4"
-                                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                                aria-label="Toggle menu"
-                            >
-                                {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-                            </button>
+                <header className="relative z-50 bg-gray-50 border-b border-gray-300">
+                    <div className="max-w-7xl mx-auto px-4 md:px-6 pt-1.5 pb-1 flex flex-col md:flex-row md:items-end justify-between gap-6">
+                        <div className="flex flex-col py-0 min-w-0 flex-1">
+                            <Link href="/" className="group inline-block">
+                                <h1 className="text-4xl md:text-5xl font-sans font-bold tracking-tighter leading-tight text-gray-900">
+                                    IMEC Radar
+                                </h1>
+                            </Link>
                         </div>
 
-                        {/* Mobile Navigation Menu */}
-                        {mobileMenuOpen && (
-                            <nav className="md:hidden border-t border-gray-300 bg-gray-50 px-4 py-3 flex flex-col gap-1 absolute top-full left-0 right-0 z-50 shadow-xl" aria-label="Mobile navigation">
-                                <MobileNavLink href="/map" label="Corridor Map" current={pathname} onClick={() => setMobileMenuOpen(false)} />
-                                <MobileNavLink href="/profile" label="Researcher Profile" current={pathname} onClick={() => setMobileMenuOpen(false)} />
-                            </nav>
+                        {/* Desktop Navigation */}
+                        <nav className="hidden md:flex items-center gap-2 mb-0.5" aria-label="Primary navigation">
+                            <NavLink href="/map" label="Corridor Map" current={pathname} />
+                            <NavLink href="/profile" label="Researcher Profile" current={pathname} />
+                        </nav>
+
+                        {/* Mobile Menu Button */}
+                        <button
+                            className="md:hidden p-2 text-gray-700 hover:text-gray-900 transition-colors absolute top-6 right-4"
+                            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                            aria-label="Toggle menu"
+                        >
+                            {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+                        </button>
+                    </div>
+
+                    {/* Mobile Navigation Menu */}
+                    {mobileMenuOpen && (
+                        <nav className="md:hidden border-t border-gray-300 bg-gray-50 px-4 py-3 flex flex-col gap-1 absolute top-full left-0 right-0 z-50" aria-label="Mobile navigation">
+                            <MobileNavLink href="/map" label="Corridor Map" current={pathname} onClick={() => setMobileMenuOpen(false)} />
+                            <MobileNavLink href="/profile" label="Researcher Profile" current={pathname} onClick={() => setMobileMenuOpen(false)} />
+                        </nav>
+                    )}
+                </header>
+
+                <main className="relative z-10 min-h-screen pt-6 pb-12 md:pb-16">
+                    <div className="max-w-7xl mx-auto px-4 md:px-6">
+                        {children}
+                    </div>
+                </main>
+
+                <footer className="relative z-10 border-t border-gray-300 bg-gray-50">
+                    <div className="max-w-7xl mx-auto px-4 md:px-6 py-4 md:py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-500 font-mono text-center sm:text-left">
+                        {pathname !== '/profile' && (
+                            <span className="text-[10px] sm:text-xs">Sources: Atlantic Council · ECFR · CSIS · Brookings</span>
                         )}
-                    </header>
-
-                    {/* ── Page Content ── */}
-                    <CRTOverlay />
-                    <main className={`relative z-10 min-h-screen pt-6 pb-12 md:pb-16`}>
-                        <div className={`max-w-7xl mx-auto px-4 md:px-6`}>
-                            {children}
-                        </div>
-                    </main>
-
-                    {/* ── Footer ── */}
-                    <footer className={`relative z-10 border-t border-gray-300 bg-gray-50`}>
-                        {/* Footer Info */}
-                        <div className="max-w-7xl mx-auto px-4 md:px-6 py-4 md:py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-500 font-mono text-center sm:text-left">
-                            {pathname !== '/profile' && (
-                                <span className="text-[10px] sm:text-xs">Sources: Atlantic Council · ECFR · CSIS · Brookings</span>
-                            )}
-                        </div>
-                    </footer>
-                </DefenseProvider>
+                    </div>
+                </footer>
             </body>
         </html>
     );

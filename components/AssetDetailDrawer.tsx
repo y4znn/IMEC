@@ -1,24 +1,9 @@
 'use client';
 
 import React from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  X,
-  Crosshair,
-  Anchor,
-  TrainFront,
-  Cable,
-  Server,
-  AlertTriangle,
-  Zap,
-  Shield,
-  Flame,
-  Navigation,
-  MapPin,
-} from 'lucide-react';
+import { X } from 'lucide-react';
 import {
   ASSET_KIND_LABELS,
-  PILLAR_LABELS,
   type CorridorAsset,
 } from '@/data/imec-corridor';
 
@@ -29,54 +14,14 @@ interface AssetDetailDrawerProps {
   onFocus: (asset: CorridorAsset) => void;
 }
 
-function getAssetIcon(kind: CorridorAsset['kind']) {
-  switch (kind) {
-    case 'port':
-      return <Anchor className="w-3.5 h-3.5" />;
-    case 'maritime-leg':
-      return <Navigation className="w-3.5 h-3.5" />;
-    case 'railway':
-    case 'rail-hub':
-      return <TrainFront className="w-3.5 h-3.5" />;
-    case 'subsea-cable':
-      return <Cable className="w-3.5 h-3.5" />;
-    case 'data-center':
-      return <Server className="w-3.5 h-3.5" />;
-    case 'cloud-incident':
-      return <Flame className="w-3.5 h-3.5" />;
-    case 'energy-hub':
-    case 'pipeline':
-    case 'hvdc':
-      return <Zap className="w-3.5 h-3.5" />;
-    case 'chokepoint':
-      return <AlertTriangle className="w-3.5 h-3.5" />;
-    case 'security-mechanism':
-      return <Shield className="w-3.5 h-3.5" />;
-  }
-}
+const PILLAR_ROMAN: Record<CorridorAsset['pillar'], string> = {
+  transport: 'I. Transport & Logistics',
+  digital: 'II. Digital Connectivity',
+  energy: 'III. Energy Integration',
+  security: 'IV. Security & Chokepoints',
+};
 
-function getPillarAccent(pillar: CorridorAsset['pillar'], isDark: boolean) {
-  switch (pillar) {
-    case 'transport':
-      return isDark
-        ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-        : 'bg-slate-900/5 text-slate-800 border-slate-300';
-    case 'digital':
-      return isDark
-        ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
-        : 'bg-sky-50 text-sky-800 border-sky-200';
-    case 'energy':
-      return isDark
-        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-        : 'bg-emerald-50 text-emerald-800 border-emerald-200';
-    case 'security':
-      return isDark
-        ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-        : 'bg-rose-50 text-rose-800 border-rose-200';
-  }
-}
-
-function DetailRow({
+function SpecRow({
   label,
   value,
   isDark,
@@ -87,24 +32,24 @@ function DetailRow({
 }) {
   return (
     <div
-      className={`py-2.5 border-b last:border-b-0 flex flex-col gap-0.5 ${
-        isDark ? 'border-slate-800/80' : 'border-slate-200/70'
+      className={`py-2.5 border-b last:border-b-0 flex flex-col gap-1 ${
+        isDark ? 'border-neutral-800' : 'border-gray-200'
       }`}
     >
-      <span
-        className={`font-mono text-[9px] uppercase tracking-[0.14em] font-semibold ${
-          isDark ? 'text-slate-400' : 'text-slate-500'
+      <dt
+        className={`font-mono text-[9.5px] uppercase tracking-[0.12em] ${
+          isDark ? 'text-neutral-400' : 'text-gray-500'
         }`}
       >
         {label}
-      </span>
-      <span
-        className={`text-[12.5px] leading-relaxed font-sans ${
-          isDark ? 'text-slate-100' : 'text-slate-800'
+      </dt>
+      <dd
+        className={`text-[13px] leading-snug font-sans ${
+          isDark ? 'text-neutral-100' : 'text-gray-900'
         }`}
       >
         {value}
-      </span>
+      </dd>
     </div>
   );
 }
@@ -115,355 +60,363 @@ export default function AssetDetailDrawer({
   onClose,
   onFocus,
 }: AssetDetailDrawerProps) {
+  if (!asset) return null;
+
   const surface = isDark
-    ? 'bg-slate-950/88 text-slate-100 border-slate-800/90'
-    : 'bg-white/90 text-slate-900 border-slate-200/90';
+    ? 'bg-[#111318] text-neutral-100 border-neutral-800'
+    : 'bg-white text-gray-900 border-gray-300';
 
-  const cardBg = isDark
-    ? 'bg-slate-900/70 border-slate-800'
-    : 'bg-slate-50/90 border-slate-200/80';
+  const subSurface = isDark
+    ? 'bg-[#171a21] border-neutral-800'
+    : 'bg-gray-50 border-gray-200';
 
-  const mutedText = isDark ? 'text-slate-400' : 'text-slate-500';
+  const rule = isDark ? 'border-neutral-800' : 'border-gray-300';
+  const muted = isDark ? 'text-neutral-400' : 'text-gray-500';
+  const prose = isDark ? 'text-neutral-300' : 'text-gray-700';
 
   return (
-    <AnimatePresence>
-      {asset && (
-        <motion.aside
-          key={asset.id}
-          initial={{ opacity: 0, y: 24, x: 0 }}
-          animate={{ opacity: 1, y: 0, x: 0 }}
-          exit={{ opacity: 0, y: 24, x: 0 }}
-          transition={{ duration: 0.22, ease: 'easeOut' }}
-          aria-label="Asset intelligence details"
-          className={`fixed z-[460] backdrop-blur-xl border shadow-2xl flex flex-col overflow-hidden pointer-events-auto
-            inset-x-3 bottom-3 max-h-[60vh] rounded-xl
-            md:inset-x-auto md:top-16 md:bottom-4 md:right-4 md:w-[376px] md:max-h-none md:rounded-xl
-            ${surface}`}
-        >
-          {/* Header */}
-          <div
-            className={`px-5 pt-4 pb-3.5 border-b flex flex-col gap-2 shrink-0 ${
-              isDark ? 'border-slate-800/90' : 'border-slate-200/80'
+    <aside
+      aria-label="Asset specification"
+      className={`fixed md:static inset-x-0 bottom-0 z-[460] max-h-[62vh] md:max-h-none md:w-[368px] md:h-full shrink-0 border-t md:border-t-0 md:border-l flex flex-col overflow-hidden pointer-events-auto rounded-none ${surface}`}
+    >
+      {/* Header */}
+      <div className={`px-5 pt-4 pb-4 border-b shrink-0 ${rule}`}>
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <span className={`font-mono text-[9.5px] uppercase tracking-[0.14em] ${muted}`}>
+            {ASSET_KIND_LABELS[asset.kind]}
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close panel"
+            className={`p-1 border border-transparent transition-colors cursor-pointer ${
+              isDark
+                ? 'text-neutral-400 hover:text-white hover:border-neutral-700'
+                : 'text-gray-500 hover:text-gray-900 hover:border-gray-300'
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-mono text-[9px] uppercase tracking-[0.14em] font-semibold ${getPillarAccent(
-                  asset.pillar,
-                  isDark
-                )}`}
-              >
-                {getAssetIcon(asset.kind)}
-                {ASSET_KIND_LABELS[asset.kind]}
-              </span>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close detail panel"
-                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                  isDark
-                    ? 'text-slate-400 hover:text-white hover:bg-slate-800'
-                    : 'text-slate-400 hover:text-slate-900 hover:bg-slate-100'
+            <X className="w-4 h-4" strokeWidth={1.5} />
+          </button>
+        </div>
+
+        <h2 className="font-serif font-semibold text-[19px] leading-snug tracking-tight">
+          {asset.name}
+        </h2>
+        <p className={`font-mono text-[9.5px] uppercase tracking-[0.12em] mt-1 ${muted}`}>
+          {PILLAR_ROMAN[asset.pillar]}
+        </p>
+      </div>
+
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5 brutalist-scrollbar">
+        {/* Port */}
+        {asset.kind === 'port' && (
+          <>
+            <div className={`grid grid-cols-2 border ${subSurface}`}>
+              <div className={`p-3 border-r ${isDark ? 'border-neutral-800' : 'border-gray-200'}`}>
+                <div className={`font-mono text-[9px] uppercase tracking-[0.12em] ${muted}`}>
+                  Max Capacity
+                </div>
+                <div className="font-mono text-[13px] font-semibold mt-1">
+                  {asset.maxAnnualCapacity}
+                </div>
+              </div>
+              <div className="p-3">
+                <div className={`font-mono text-[9px] uppercase tracking-[0.12em] ${muted}`}>
+                  Expansion Need
+                </div>
+                <div className="font-sans text-[12px] font-medium mt-1 leading-snug">
+                  {asset.expansionNeed}
+                </div>
+              </div>
+            </div>
+            <dl>
+              <SpecRow label="Country" value={asset.country} isDark={isDark} />
+              <SpecRow
+                label="Classification"
+                value={
+                  asset.role === 'core'
+                    ? 'IMEC Stakeholder Port (Table 2)'
+                    : asset.role === 'hormuz-bypass'
+                      ? 'Oman Bypass Node — Outside Strait of Hormuz (Non-IMEC)'
+                      : 'Levantine Port — Not Integrated into IMEC (p. 13)'
+                }
+                isDark={isDark}
+              />
+              <SpecRow label="Cargo Profile" value={asset.cargoType} isDark={isDark} />
+              <SpecRow label="Ownership & Operators" value={asset.ownershipOperators} isDark={isDark} />
+            </dl>
+            <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
+              {asset.strategicNotes}
+            </p>
+          </>
+        )}
+
+        {/* Maritime Leg */}
+        {asset.kind === 'maritime-leg' && (
+          <>
+            <dl>
+              <SpecRow label="Status" value={asset.status} isDark={isDark} />
+              <SpecRow label="Route" value={asset.routeSummary} isDark={isDark} />
+            </dl>
+            <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
+              {asset.strategicNotes}
+            </p>
+          </>
+        )}
+
+        {/* Rail Hub */}
+        {asset.kind === 'rail-hub' && (
+          <>
+            <dl>
+              <SpecRow label="Location" value={asset.country} isDark={isDark} />
+              <SpecRow label="Function" value={asset.hubType} isDark={isDark} />
+              <SpecRow label="Status" value={asset.status} isDark={isDark} />
+            </dl>
+            <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
+              {asset.strategicNotes}
+            </p>
+          </>
+        )}
+
+        {/* Railway */}
+        {asset.kind === 'railway' && (
+          <>
+            <div className={`p-3 border ${subSurface}`}>
+              <div className={`font-mono text-[9px] uppercase tracking-[0.12em] ${muted}`}>
+                Operational Status (Table 3)
+              </div>
+              <div
+                className={`font-mono text-[12px] font-semibold mt-1 ${
+                  asset.operationalStatus === 'built'
+                    ? isDark
+                      ? 'text-neutral-100'
+                      : 'text-gray-900'
+                    : asset.operationalStatus === 'under-construction'
+                      ? isDark
+                        ? 'text-amber-300'
+                        : 'text-[#9a6324]'
+                      : isDark
+                        ? 'text-red-400'
+                        : 'text-[#9b2226]'
                 }`}
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div>
-              <h2 className="font-serif font-bold text-[17px] leading-snug tracking-tight">
-                {asset.name}
-              </h2>
-              <p className={`font-mono text-[9.5px] uppercase tracking-[0.12em] mt-1 ${mutedText}`}>
-                {PILLAR_LABELS[asset.pillar]}
-              </p>
-            </div>
-          </div>
-
-          {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 brutalist-scrollbar">
-            {/* Port Details (Table 2 + Levantine Table) */}
-            {asset.kind === 'port' && (
-              <>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className={`p-3 rounded-lg border ${cardBg}`}>
-                    <div className={`font-mono text-[8.5px] uppercase tracking-wider ${mutedText}`}>
-                      Max Annual Capacity
-                    </div>
-                    <div className="font-mono text-[13px] font-bold mt-1">
-                      {asset.maxAnnualCapacity}
-                    </div>
-                  </div>
-                  <div className={`p-3 rounded-lg border ${cardBg}`}>
-                    <div className={`font-mono text-[8.5px] uppercase tracking-wider ${mutedText}`}>
-                      Expansion Need
-                    </div>
-                    <div className="font-sans text-[11.5px] font-semibold mt-1 leading-snug">
-                      {asset.expansionNeed}
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <DetailRow label="Country" value={asset.country} isDark={isDark} />
-                  <DetailRow
-                    label="Corridor Role"
-                    value={
-                      asset.role === 'core'
-                        ? 'Core IMEC Stakeholder Port (Table 2)'
-                        : asset.role === 'hormuz-bypass'
-                          ? 'Arabian Sea / Strait of Hormuz Bypass Node (Oman — Non-IMEC)'
-                          : 'Additional Levantine Port (Not Integrated into IMEC, p. 13)'
-                    }
-                    isDark={isDark}
-                  />
-                  <DetailRow label="Cargo Type" value={asset.cargoType} isDark={isDark} />
-                  <DetailRow
-                    label="Ownership & Operators"
-                    value={asset.ownershipOperators}
-                    isDark={isDark}
-                  />
-                  <DetailRow label="2026 Assessment" value={asset.strategicNotes} isDark={isDark} />
-                </div>
-              </>
-            )}
-
-            {/* Maritime Leg Details */}
-            {asset.kind === 'maritime-leg' && (
-              <div>
-                <DetailRow label="Operational Status" value={asset.status} isDark={isDark} />
-                <DetailRow label="Corridor Route" value={asset.routeSummary} isDark={isDark} />
-                <DetailRow label="Strategic Assessment" value={asset.strategicNotes} isDark={isDark} />
+                {asset.statusLabel}
               </div>
-            )}
+            </div>
+            <dl>
+              <SpecRow label="Country / Section" value={asset.countrySection} isDark={isDark} />
+              <SpecRow label="Freight Capacity" value={asset.capacity} isDark={isDark} />
+            </dl>
+            <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
+              {asset.details}
+            </p>
+          </>
+        )}
 
-            {/* Rail Hub Details */}
-            {asset.kind === 'rail-hub' && (
-              <div>
-                <DetailRow label="Country / Interface" value={asset.country} isDark={isDark} />
-                <DetailRow label="Hub Type" value={asset.hubType} isDark={isDark} />
-                <DetailRow label="Operational Status" value={asset.status} isDark={isDark} />
-                <DetailRow label="Strategic Notes" value={asset.strategicNotes} isDark={isDark} />
+        {/* Subsea Cable */}
+        {asset.kind === 'subsea-cable' && (
+          <>
+            <div className={`grid grid-cols-2 border ${subSurface}`}>
+              <div className={`p-3 border-r ${isDark ? 'border-neutral-800' : 'border-gray-200'}`}>
+                <div className={`font-mono text-[9px] uppercase tracking-[0.12em] ${muted}`}>
+                  Design Capacity
+                </div>
+                <div className="font-mono text-[13px] font-semibold mt-1">
+                  {asset.designCapacity}
+                </div>
               </div>
-            )}
+              <div className="p-3">
+                <div className={`font-mono text-[9px] uppercase tracking-[0.12em] ${muted}`}>
+                  Supplier
+                </div>
+                <div className="font-sans text-[12px] font-medium mt-1">
+                  {asset.supplier}
+                </div>
+              </div>
+            </div>
+            <dl>
+              <SpecRow label="Route (Table 4)" value={asset.route} isDark={isDark} />
+              <SpecRow label="Ownership" value={asset.ownership} isDark={isDark} />
+              <SpecRow label="Status" value={asset.status} isDark={isDark} />
+            </dl>
+            <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
+              {asset.strategicNotes}
+            </p>
+          </>
+        )}
 
-            {/* Railway Segment Details (Table 3) */}
-            {asset.kind === 'railway' && (
-              <>
-                <div className={`p-3 rounded-lg border ${cardBg}`}>
-                  <div className={`font-mono text-[8.5px] uppercase tracking-wider ${mutedText}`}>
-                    Operational Status (Table 3)
-                  </div>
+        {/* Data Centre */}
+        {asset.kind === 'data-center' && (
+          <>
+            <div className={`grid grid-cols-2 border ${subSurface}`}>
+              <div className={`p-3 border-r ${isDark ? 'border-neutral-800' : 'border-gray-200'}`}>
+                <div className={`font-mono text-[9px] uppercase tracking-[0.12em] ${muted}`}>
+                  Operational IT Load
+                </div>
+                <div className="font-mono text-[13px] font-semibold mt-1">
+                  {asset.operationalItLoadMW}
+                </div>
+              </div>
+              <div className="p-3">
+                <div className={`font-mono text-[9px] uppercase tracking-[0.12em] ${muted}`}>
+                  2030 Outlook
+                </div>
+                <div className="font-mono text-[12px] font-semibold mt-1">
+                  {asset.outlook2030MW}
+                </div>
+              </div>
+            </div>
+            <dl>
+              <SpecRow label="Primary Hubs" value={asset.primaryHubs} isDark={isDark} />
+            </dl>
+            <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
+              {asset.strategicNotes}
+            </p>
+            {asset.aiHubLawCategories && (
+              <div className={`border p-3 space-y-2.5 ${subSurface}`}>
+                <div className={`font-mono text-[9.5px] uppercase tracking-[0.12em] ${muted}`}>
+                  Table 6 — Draft Global AI Hub Law
+                </div>
+                {asset.aiHubLawCategories.map((cat) => (
                   <div
-                    className={`font-mono text-[11.5px] font-bold mt-1 ${
-                      asset.operationalStatus === 'built'
-                        ? isDark
-                          ? 'text-emerald-300'
-                          : 'text-emerald-700'
-                        : asset.operationalStatus === 'under-construction'
-                          ? isDark
-                            ? 'text-amber-300'
-                            : 'text-amber-700'
-                          : isDark
-                            ? 'text-rose-300'
-                            : 'text-rose-700'
+                    key={cat.category}
+                    className={`pt-2 border-t first:border-t-0 first:pt-0 text-[12px] ${
+                      isDark ? 'border-neutral-800' : 'border-gray-200'
                     }`}
                   >
-                    {asset.statusLabel}
-                  </div>
-                </div>
-                <div>
-                  <DetailRow label="Country / Section" value={asset.countrySection} isDark={isDark} />
-                  <DetailRow label="Freight Capacity" value={asset.capacity} isDark={isDark} />
-                  <DetailRow label="Railway Details" value={asset.details} isDark={isDark} />
-                </div>
-              </>
-            )}
-
-            {/* Subsea Cable Details (Table 4) */}
-            {asset.kind === 'subsea-cable' && (
-              <>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className={`p-3 rounded-lg border ${cardBg}`}>
-                    <div className={`font-mono text-[8.5px] uppercase tracking-wider ${mutedText}`}>
-                      Design Capacity
+                    <div className="font-sans font-semibold">
+                      {cat.category} ({cat.operator})
                     </div>
-                    <div className="font-mono text-[13px] font-bold mt-1">
-                      {asset.designCapacity}
+                    <div className={`font-sans text-[11.5px] mt-0.5 ${muted}`}>
+                      {cat.purpose} — {cat.jurisdiction}
                     </div>
                   </div>
-                  <div className={`p-3 rounded-lg border ${cardBg}`}>
-                    <div className={`font-mono text-[8.5px] uppercase tracking-wider ${mutedText}`}>
-                      Supplier
-                    </div>
-                    <div className="font-sans text-[12px] font-semibold mt-1">
-                      {asset.supplier}
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <DetailRow label="Route (Table 4)" value={asset.route} isDark={isDark} />
-                  <DetailRow label="Ownership / Consortium" value={asset.ownership} isDark={isDark} />
-                  <DetailRow label="Status" value={asset.status} isDark={isDark} />
-                  <DetailRow label="Resilience & Governance Note" value={asset.strategicNotes} isDark={isDark} />
-                </div>
-              </>
-            )}
-
-            {/* Data Centre Ecosystem Details (Table 5 + Table 6) */}
-            {asset.kind === 'data-center' && (
-              <>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className={`p-3 rounded-lg border ${cardBg}`}>
-                    <div className={`font-mono text-[8.5px] uppercase tracking-wider ${mutedText}`}>
-                      Operational IT Load
-                    </div>
-                    <div className="font-mono text-[13px] font-bold mt-1">
-                      {asset.operationalItLoadMW}
-                    </div>
-                  </div>
-                  <div className={`p-3 rounded-lg border ${cardBg}`}>
-                    <div className={`font-mono text-[8.5px] uppercase tracking-wider ${mutedText}`}>
-                      2030 Outlook
-                    </div>
-                    <div className="font-mono text-[12px] font-bold mt-1">
-                      {asset.outlook2030MW}
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <DetailRow label="Primary Hubs" value={asset.primaryHubs} isDark={isDark} />
-                  <DetailRow label="Ecosystem Analysis" value={asset.strategicNotes} isDark={isDark} />
-                </div>
-                {asset.aiHubLawCategories && (
-                  <div className={`p-3 rounded-lg border space-y-2 ${cardBg}`}>
-                    <div className={`font-mono text-[9px] uppercase tracking-wider font-bold ${mutedText}`}>
-                      Table 6 · Draft Global AI Hub Law Categories
-                    </div>
-                    {asset.aiHubLawCategories.map((cat) => (
-                      <div
-                        key={cat.category}
-                        className={`text-[11px] pt-1.5 border-t first:border-t-0 first:pt-0 ${
-                          isDark ? 'border-slate-800' : 'border-slate-200'
-                        }`}
-                      >
-                        <div className="font-semibold">{cat.category} — {cat.operator}</div>
-                        <div className={`text-[10.5px] ${mutedText}`}>
-                          {cat.purpose} · {cat.jurisdiction}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* 2026 Cloud Incident Details (Table 7) */}
-            {asset.kind === 'cloud-incident' && (
-              <>
-                <div
-                  className={`p-3 rounded-lg border ${
-                    isDark
-                      ? 'bg-rose-950/40 border-rose-800/60 text-rose-200'
-                      : 'bg-rose-50 border-rose-200 text-rose-900'
-                  }`}
-                >
-                  <div className="font-mono text-[9px] uppercase tracking-wider font-bold">
-                    Table 7 · Reported Cloud Infrastructure Incident
-                  </div>
-                  <div className="text-[12px] font-semibold mt-1">
-                    {asset.date} · {asset.location} · Attribution: {asset.attribution}
-                  </div>
-                </div>
-                <div>
-                  <DetailRow label="Target / Incident" value={asset.target} isDark={isDark} />
-                  <DetailRow label="Resilience Paradox Context" value={asset.strategicNotes} isDark={isDark} />
-                </div>
-              </>
-            )}
-
-            {/* Energy Hub Details (Table 8A) */}
-            {asset.kind === 'energy-hub' && (
-              <div>
-                <DetailRow label="Country / Region" value={asset.region} isDark={isDark} />
-                <DetailRow label="Classification (Table 8A)" value={asset.hubCategory} isDark={isDark} />
-                <DetailRow label="Renewable Infrastructure" value={asset.renewableInfrastructure} isDark={isDark} />
-                <DetailRow label="Output Capacity" value={asset.outputCapacity} isDark={isDark} />
-                <DetailRow label="2026 Status" value={asset.status} isDark={isDark} />
-                <DetailRow label="Strategic Assessment" value={asset.strategicNotes} isDark={isDark} />
+                ))}
               </div>
             )}
+          </>
+        )}
 
-            {/* Pipeline Details (Table 8B) */}
-            {asset.kind === 'pipeline' && (
-              <div>
-                <DetailRow label="Infrastructure Type" value={asset.fuelType} isDark={isDark} />
-                <DetailRow label="Route (Table 8B)" value={asset.route} isDark={isDark} />
-                <DetailRow label="Status" value={asset.status} isDark={isDark} />
-                <DetailRow label="Strategic Assessment" value={asset.strategicNotes} isDark={isDark} />
-              </div>
-            )}
-
-            {/* HVDC Interconnector Details (Table 9) */}
-            {asset.kind === 'hvdc' && (
-              <>
-                <div className={`p-3 rounded-lg border ${cardBg}`}>
-                  <div className={`font-mono text-[8.5px] uppercase tracking-wider ${mutedText}`}>
-                    Interconnector Capacity (Table 9)
-                  </div>
-                  <div className="font-mono text-[13px] font-bold mt-1">{asset.capacityMW}</div>
-                </div>
-                <div>
-                  <DetailRow label="Route" value={asset.route} isDark={isDark} />
-                  <DetailRow label="2026 Status" value={asset.status} isDark={isDark} />
-                  <DetailRow label="Strategic Assessment" value={asset.strategicNotes} isDark={isDark} />
-                </div>
-              </>
-            )}
-
-            {/* Strategic Chokepoint Details */}
-            {asset.kind === 'chokepoint' && (
-              <div>
-                <DetailRow label="Exposure Profile" value={asset.affectedPillars} isDark={isDark} />
-                <DetailRow label="Strategic Assessment" value={asset.strategicNotes} isDark={isDark} />
-              </div>
-            )}
-
-            {/* Security Mechanism Details (Table 10) */}
-            {asset.kind === 'security-mechanism' && (
-              <div>
-                <DetailRow label="Participants" value={asset.participants} isDark={isDark} />
-                <DetailRow label="Primary Role" value={asset.primaryRole} isDark={isDark} />
-                <DetailRow label="Status / Limitation" value={asset.statusLimitation} isDark={isDark} />
-                <DetailRow label="IMEC Relevance" value={asset.imecRelevance} isDark={isDark} />
-              </div>
-            )}
-          </div>
-
-          {/* Footer Action */}
-          <div
-            className={`px-5 py-3 border-t flex items-center justify-between gap-3 shrink-0 ${
-              isDark ? 'border-slate-800/90 bg-slate-900/40' : 'border-slate-200/80 bg-slate-50/70'
-            }`}
-          >
-            <span className={`inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider ${mutedText}`}>
-              <MapPin className="w-3 h-3" />
-              June 2026 Readiness Report
-            </span>
-            <button
-              type="button"
-              onClick={() => onFocus(asset)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider font-semibold transition-colors cursor-pointer ${
+        {/* 2026 Cloud Incident */}
+        {asset.kind === 'cloud-incident' && (
+          <>
+            <div
+              className={`p-3 border ${
                 isDark
-                  ? 'bg-sky-500/20 text-sky-200 border border-sky-500/40 hover:bg-sky-500/30'
-                  : 'bg-slate-900 text-white hover:bg-slate-800'
+                  ? 'border-red-900/70 bg-red-950/30 text-red-200'
+                  : 'border-[#9b2226]/30 bg-red-50/50 text-[#7f1d1d]'
               }`}
             >
-              <Crosshair className="w-3 h-3" />
-              Center View
-            </button>
-          </div>
-        </motion.aside>
-      )}
-    </AnimatePresence>
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.12em]">
+                Table 7 — Reported Incident ({asset.date})
+              </div>
+              <div className="font-sans text-[12.5px] font-medium mt-1">
+                {asset.location} — Attribution: {asset.attribution}
+              </div>
+            </div>
+            <dl>
+              <SpecRow label="Reported Target" value={asset.target} isDark={isDark} />
+            </dl>
+            <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
+              {asset.strategicNotes}
+            </p>
+          </>
+        )}
+
+        {/* Energy Hub */}
+        {asset.kind === 'energy-hub' && (
+          <>
+            <dl>
+              <SpecRow label="Country" value={asset.region} isDark={isDark} />
+              <SpecRow label="Category (Table 8A)" value={asset.hubCategory} isDark={isDark} />
+              <SpecRow label="Renewable Infrastructure" value={asset.renewableInfrastructure} isDark={isDark} />
+              <SpecRow label="Output Capacity" value={asset.outputCapacity} isDark={isDark} />
+              <SpecRow label="Status" value={asset.status} isDark={isDark} />
+            </dl>
+            <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
+              {asset.strategicNotes}
+            </p>
+          </>
+        )}
+
+        {/* Pipeline */}
+        {asset.kind === 'pipeline' && (
+          <>
+            <dl>
+              <SpecRow label="Type" value={asset.fuelType} isDark={isDark} />
+              <SpecRow label="Route (Table 8B)" value={asset.route} isDark={isDark} />
+              <SpecRow label="Status" value={asset.status} isDark={isDark} />
+            </dl>
+            <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
+              {asset.strategicNotes}
+            </p>
+          </>
+        )}
+
+        {/* HVDC */}
+        {asset.kind === 'hvdc' && (
+          <>
+            <div className={`p-3 border ${subSurface}`}>
+              <div className={`font-mono text-[9px] uppercase tracking-[0.12em] ${muted}`}>
+                Capacity (Table 9)
+              </div>
+              <div className="font-mono text-[13px] font-semibold mt-1">
+                {asset.capacityMW}
+              </div>
+            </div>
+            <dl>
+              <SpecRow label="Route" value={asset.route} isDark={isDark} />
+              <SpecRow label="Status" value={asset.status} isDark={isDark} />
+            </dl>
+            <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
+              {asset.strategicNotes}
+            </p>
+          </>
+        )}
+
+        {/* Chokepoint */}
+        {asset.kind === 'chokepoint' && (
+          <>
+            <dl>
+              <SpecRow label="Exposed Infrastructure" value={asset.affectedPillars} isDark={isDark} />
+            </dl>
+            <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
+              {asset.strategicNotes}
+            </p>
+          </>
+        )}
+
+        {/* Security Mechanism */}
+        {asset.kind === 'security-mechanism' && (
+          <>
+            <dl>
+              <SpecRow label="Participants" value={asset.participants} isDark={isDark} />
+              <SpecRow label="Primary Role" value={asset.primaryRole} isDark={isDark} />
+              <SpecRow label="Status & Limitations" value={asset.statusLimitation} isDark={isDark} />
+              <SpecRow label="IMEC Relevance" value={asset.imecRelevance} isDark={isDark} />
+            </dl>
+          </>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className={`px-5 py-3 border-t flex items-center justify-between gap-3 shrink-0 ${rule}`}>
+        <span className={`font-mono text-[9px] uppercase tracking-[0.12em] ${muted}`}>
+          Source: Ghosn (June 2026)
+        </span>
+        <button
+          type="button"
+          onClick={() => onFocus(asset)}
+          className={`px-3.5 py-2 font-mono text-[10px] uppercase tracking-[0.16em] transition-colors cursor-pointer rounded-none ${
+            isDark
+              ? 'bg-neutral-100 text-neutral-950 hover:bg-white'
+              : 'bg-gray-900 text-white hover:bg-black'
+          }`}
+        >
+          Center View
+        </button>
+      </div>
+    </aside>
   );
 }

@@ -1,5 +1,11 @@
 import type * as maplibregl from 'maplibre-gl';
 
+/**
+ * Minimalist geometric cartographic markers (print atlas aesthetic).
+ * Uses pure circles, rings, squares, and diamonds with clean hairlines—
+ * avoiding decorative clipart icons.
+ */
+
 interface IconSpec {
   id: string;
   size: number;
@@ -7,234 +13,182 @@ interface IconSpec {
 }
 
 const ICON_SPECS: IconSpec[] = [
-  // Core IMEC Maritime Port — crisp editorial circle with inner ring
+  // Core IMEC Maritime Port — solid ink dot with crisp paper halo
   {
     id: 'icon-port-core',
-    size: 28,
+    size: 24,
     draw: (ctx, s, isDark) => {
       const c = s / 2;
       ctx.beginPath();
-      ctx.arc(c, c, s * 0.34, 0, Math.PI * 2);
-      ctx.fillStyle = isDark ? '#38bdf8' : '#0f2942';
+      ctx.arc(c, c, s * 0.28, 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? '#e5e7eb' : '#1b365d';
       ctx.fill();
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = isDark ? '#111318' : '#ffffff';
       ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(c, c, s * 0.13, 0, Math.PI * 2);
-      ctx.fillStyle = isDark ? '#0f172a' : '#ffffff';
-      ctx.fill();
     },
   },
-  // Hormuz-Bypass Omani Port — amber-teal dual ring
+  // Hormuz-Bypass Omani Port — concentric double ring in muted verdigris
   {
     id: 'icon-port-bypass',
-    size: 26,
+    size: 24,
     draw: (ctx, s, isDark) => {
       const c = s / 2;
       ctx.beginPath();
-      ctx.arc(c, c, s * 0.33, 0, Math.PI * 2);
-      ctx.fillStyle = '#0d9488';
+      ctx.arc(c, c, s * 0.31, 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? '#111318' : '#ffffff';
       ctx.fill();
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = isDark ? '#5eead4' : '#2a6f68';
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(c, c, s * 0.12, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
+      ctx.arc(c, c, s * 0.14, 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? '#5eead4' : '#2a6f68';
       ctx.fill();
     },
   },
-  // Non-IMEC Levantine Port — hollow slate ring
+  // Non-IMEC Levantine Port — restrained hollow ring
   {
     id: 'icon-port-levantine',
-    size: 22,
+    size: 20,
     draw: (ctx, s, isDark) => {
       const c = s / 2;
       ctx.beginPath();
-      ctx.arc(c, c, s * 0.3, 0, Math.PI * 2);
-      ctx.fillStyle = isDark ? '#1e293b' : '#ffffff';
+      ctx.arc(c, c, s * 0.26, 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? '#111318' : '#ffffff';
       ctx.fill();
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = isDark ? '#94a3b8' : '#64748b';
+      ctx.lineWidth = 1.75;
+      ctx.strokeStyle = isDark ? '#9ca3af' : '#6b7280';
       ctx.stroke();
     },
   },
-  // Rail Hub / Inland Dry Port — dark square with horizontal rail glyph
+  // Rail Hub / Inland Dry Port — small crisp charcoal square
   {
     id: 'icon-rail-hub',
-    size: 24,
+    size: 20,
     draw: (ctx, s, isDark) => {
-      const pad = s * 0.2;
-      const w = s - pad * 2;
-      ctx.fillStyle = isDark ? '#e2e8f0' : '#334155';
-      ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(pad, pad, w, w, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = isDark ? '#0f172a' : '#ffffff';
-      ctx.fillRect(s * 0.34, s * 0.45, s * 0.32, s * 0.1);
+      const side = s * 0.44;
+      const offset = (s - side) / 2;
+      ctx.fillStyle = isDark ? '#f3f4f6' : '#111827';
+      ctx.strokeStyle = isDark ? '#111318' : '#ffffff';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(offset, offset, side, side);
+      ctx.strokeRect(offset, offset, side, side);
     },
   },
-  // Cross-Border Rail Gap — crimson-framed square
+  // Cross-Border Missing Rail Crossing — hollow square with editorial crimson frame
   {
     id: 'icon-rail-gap',
-    size: 24,
+    size: 20,
     draw: (ctx, s, isDark) => {
-      const pad = s * 0.2;
-      const w = s - pad * 2;
-      ctx.fillStyle = '#be123c';
-      ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
+      const side = s * 0.46;
+      const offset = (s - side) / 2;
+      ctx.fillStyle = isDark ? '#111318' : '#ffffff';
+      ctx.fillRect(offset, offset, side, side);
       ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(pad, pad, w, w, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      // X mark for missing rail link
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(s * 0.36, s * 0.36);
-      ctx.lineTo(s * 0.64, s * 0.64);
-      ctx.moveTo(s * 0.64, s * 0.36);
-      ctx.lineTo(s * 0.36, s * 0.64);
-      ctx.stroke();
+      ctx.strokeStyle = isDark ? '#f87171' : '#9b2226';
+      ctx.strokeRect(offset, offset, side, side);
     },
   },
-  // Data Centre Ecosystem — sky/indigo rounded square server glyph
+  // Data Centre Ecosystem — clean hollow-framed steel-blue square
   {
     id: 'icon-dc',
-    size: 26,
+    size: 22,
     draw: (ctx, s, isDark) => {
-      const pad = s * 0.17;
-      const w = s - pad * 2;
-      ctx.fillStyle = '#0284c7';
-      ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(pad, pad, w, w, 4);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(s * 0.32, s * 0.36, s * 0.36, 2.2);
-      ctx.fillRect(s * 0.32, s * 0.50, s * 0.36, 2.2);
-      ctx.fillRect(s * 0.32, s * 0.64, s * 0.24, 2.2);
+      const side = s * 0.46;
+      const offset = (s - side) / 2;
+      ctx.fillStyle = isDark ? '#7dd3fc' : '#35607a';
+      ctx.fillRect(offset, offset, side, side);
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = isDark ? '#111318' : '#ffffff';
+      ctx.strokeRect(offset, offset, side, side);
     },
   },
-  // 2026 Cloud Strike Incident — amber/crimson warning triangle
+  // 2026 Cloud Strike Incident — crisp crimson ring + crosshair dot
   {
     id: 'icon-incident',
-    size: 28,
+    size: 24,
     draw: (ctx, s, isDark) => {
+      const c = s / 2;
+      const r = s * 0.3;
       ctx.beginPath();
-      ctx.moveTo(s * 0.5, s * 0.14);
-      ctx.lineTo(s * 0.86, s * 0.8);
-      ctx.lineTo(s * 0.14, s * 0.8);
-      ctx.closePath();
-      ctx.fillStyle = '#dc2626';
+      ctx.arc(c, c, r, 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? 'rgba(155, 34, 38, 0.25)' : 'rgba(155, 34, 38, 0.14)';
       ctx.fill();
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = isDark ? '#f87171' : '#9b2226';
       ctx.stroke();
 
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(s * 0.465, s * 0.38, s * 0.07, s * 0.2);
       ctx.beginPath();
-      ctx.arc(s * 0.5, s * 0.68, s * 0.045, 0, Math.PI * 2);
+      ctx.arc(c, c, 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? '#f87171' : '#9b2226';
       ctx.fill();
     },
   },
-  // Energy / H2 Export Hub — emerald hexagon
+  // Energy / H2 Export Hub — clean botanical green diamond
   {
     id: 'icon-energy-hub',
-    size: 28,
+    size: 24,
     draw: (ctx, s, isDark) => {
       const c = s / 2;
-      const r = s * 0.36;
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const angle = (Math.PI / 3) * i - Math.PI / 6;
-        const x = c + r * Math.cos(angle);
-        const y = c + r * Math.sin(angle);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-      ctx.fillStyle = '#059669';
-      ctx.fill();
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
-      ctx.stroke();
-
-      // Lightning bolt
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.moveTo(c + 1, c - 5.5);
-      ctx.lineTo(c - 4, c + 0.8);
-      ctx.lineTo(c - 0.3, c + 0.8);
-      ctx.lineTo(c - 1.5, c + 5.5);
-      ctx.lineTo(c + 4, c - 0.8);
-      ctx.lineTo(c + 0.3, c - 0.8);
-      ctx.closePath();
-      ctx.fill();
-    },
-  },
-  // Strategic Maritime Chokepoint — crimson diamond
-  {
-    id: 'icon-chokepoint',
-    size: 30,
-    draw: (ctx, s, isDark) => {
-      const c = s / 2;
-      const r = s * 0.36;
+      const r = s * 0.29;
       ctx.beginPath();
       ctx.moveTo(c, c - r);
       ctx.lineTo(c + r, c);
       ctx.lineTo(c, c + r);
       ctx.lineTo(c - r, c);
       ctx.closePath();
-      ctx.fillStyle = '#b91c1c';
+      ctx.fillStyle = isDark ? '#6ee7b7' : '#2d6a4f';
       ctx.fill();
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = isDark ? '#111318' : '#ffffff';
       ctx.stroke();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(c - 1.2, c - 5, 2.4, 6.2);
-      ctx.beginPath();
-      ctx.arc(c, c + 3.8, 1.5, 0, Math.PI * 2);
-      ctx.fill();
     },
   },
-  // Security Framework Anchor — muted indigo shield
+  // Strategic Chokepoint — crisp hollow crimson diamond with center dot
   {
-    id: 'icon-security',
+    id: 'icon-chokepoint',
     size: 26,
     draw: (ctx, s, isDark) => {
       const c = s / 2;
+      const r = s * 0.31;
       ctx.beginPath();
-      ctx.moveTo(c, s * 0.14);
-      ctx.lineTo(s * 0.8, s * 0.28);
-      ctx.lineTo(s * 0.76, s * 0.58);
-      ctx.quadraticCurveTo(c, s * 0.86, c, s * 0.86);
-      ctx.quadraticCurveTo(c, s * 0.86, s * 0.24, s * 0.58);
-      ctx.lineTo(s * 0.2, s * 0.28);
+      ctx.moveTo(c, c - r);
+      ctx.lineTo(c + r, c);
+      ctx.lineTo(c, c + r);
+      ctx.lineTo(c - r, c);
       ctx.closePath();
-      ctx.fillStyle = '#4f46e5';
+      ctx.fillStyle = isDark ? '#111318' : '#ffffff';
       ctx.fill();
-      ctx.lineWidth = 2.1;
-      ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = isDark ? '#f87171' : '#9b2226';
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(c, c + 0.5, 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
+      ctx.arc(c, c, 2.3, 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? '#f87171' : '#9b2226';
+      ctx.fill();
+    },
+  },
+  // Security Mechanism Anchor — refined minimal graphite crosshair circle
+  {
+    id: 'icon-security',
+    size: 22,
+    draw: (ctx, s, isDark) => {
+      const c = s / 2;
+      const r = s * 0.26;
+      ctx.beginPath();
+      ctx.arc(c, c, r, 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? '#111318' : '#ffffff';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = isDark ? '#cbd5e1' : '#4b5563';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(c, c, 2.1, 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? '#cbd5e1' : '#4b5563';
       ctx.fill();
     },
   },

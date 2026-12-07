@@ -8,9 +8,9 @@ export default function Template({ children }: { children: React.ReactNode }) {
 
     return (
         <div
-            className={`w-full h-full min-h-[85vh] rounded-xl border shadow-2xl ${isMapPage
-                ? 'bg-transparent border-transparent shadow-none'
-                : 'bg-white border-gray-200 backdrop-blur-xl p-6 lg:p-8'
+            className={`w-full h-full min-h-[85vh] rounded-none ${isMapPage
+                ? 'bg-transparent border-transparent'
+                : 'bg-white border border-gray-300 p-6 lg:p-8'
                 }`}
         >
             {children}

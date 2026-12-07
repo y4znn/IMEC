@@ -14,13 +14,14 @@ import {
   SUBSEA_CABLES,
   type CorridorAsset,
 } from '@/data/imec-corridor';
+import { smoothClosedRing, smoothLine } from './smoothCurve';
 
 export function buildMaritimeGeoJson(): FeatureCollection {
   return {
     type: 'FeatureCollection',
     features: MARITIME_LEGS.map((leg) => ({
       type: 'Feature',
-      geometry: { type: 'LineString', coordinates: leg.coordinates },
+      geometry: { type: 'LineString', coordinates: smoothLine(leg.coordinates, 12) },
       properties: {
         id: leg.id,
         name: leg.name,
@@ -80,7 +81,7 @@ export function buildRailwaysGeoJson(): FeatureCollection {
     type: 'FeatureCollection',
     features: RAILWAYS.map((r) => ({
       type: 'Feature',
-      geometry: { type: 'LineString', coordinates: r.coordinates },
+      geometry: { type: 'LineString', coordinates: smoothLine(r.coordinates, 8) },
       properties: {
         id: r.id,
         name: r.name,
@@ -96,7 +97,7 @@ export function buildCablesGeoJson(): FeatureCollection {
     type: 'FeatureCollection',
     features: SUBSEA_CABLES.map((c) => ({
       type: 'Feature',
-      geometry: { type: 'LineString', coordinates: c.coordinates },
+      geometry: { type: 'LineString', coordinates: smoothLine(c.coordinates, 12) },
       properties: {
         id: c.id,
         name: c.name,
@@ -161,7 +162,7 @@ export function buildPipelinesGeoJson(): FeatureCollection {
     type: 'FeatureCollection',
     features: ENERGY_PIPELINES.map((p) => ({
       type: 'Feature',
-      geometry: { type: 'LineString', coordinates: p.coordinates },
+      geometry: { type: 'LineString', coordinates: smoothLine(p.coordinates, 10) },
       properties: {
         id: p.id,
         name: p.name,
@@ -177,7 +178,7 @@ export function buildHvdcGeoJson(): FeatureCollection {
     type: 'FeatureCollection',
     features: ELECTRICITY_INTERCONNECTORS.map((h) => ({
       type: 'Feature',
-      geometry: { type: 'LineString', coordinates: h.coordinates },
+      geometry: { type: 'LineString', coordinates: smoothLine(h.coordinates, 10) },
       properties: {
         id: h.id,
         name: h.name,
@@ -208,7 +209,10 @@ export function buildSecurityZonesGeoJson(): FeatureCollection {
     type: 'FeatureCollection',
     features: SECURITY_MECHANISMS.filter((m) => m.zonePolygon).map((m) => ({
       type: 'Feature',
-      geometry: { type: 'Polygon', coordinates: m.zonePolygon! },
+      geometry: {
+        type: 'Polygon',
+        coordinates: m.zonePolygon!.map((ring) => smoothClosedRing(ring, 10)),
+      },
       properties: {
         id: m.id,
         name: m.name,
@@ -248,15 +252,22 @@ export function buildHighlightGeoJson(asset: CorridorAsset | null): FeatureColle
       break;
     case 'security-mechanism':
       geometry = asset.zonePolygon
-        ? { type: 'Polygon', coordinates: asset.zonePolygon }
+        ? {
+            type: 'Polygon',
+            coordinates: asset.zonePolygon.map((ring) => smoothClosedRing(ring, 10)),
+          }
         : { type: 'Point', coordinates: asset.anchorCoordinates };
       break;
     case 'maritime-leg':
-    case 'railway':
     case 'subsea-cable':
+      geometry = { type: 'LineString', coordinates: smoothLine(asset.coordinates, 12) };
+      break;
+    case 'railway':
+      geometry = { type: 'LineString', coordinates: smoothLine(asset.coordinates, 8) };
+      break;
     case 'pipeline':
     case 'hvdc':
-      geometry = { type: 'LineString', coordinates: asset.coordinates };
+      geometry = { type: 'LineString', coordinates: smoothLine(asset.coordinates, 10) };
       break;
   }
 
