@@ -4,15 +4,12 @@ import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react'
 import mapboxgl from 'mapbox-gl';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Compass,
   MapPin,
-  Clock,
   Layers,
   Activity,
   X,
   Sun,
   Moon,
-  BarChart3,
   Cpu,
   Zap,
   Shield,

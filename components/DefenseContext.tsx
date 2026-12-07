@@ -1,52 +1,18 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
+import { createContext, useEffect, useState, ReactNode } from 'react';
 
 type SceneDefinition = {
     index: number;
     title: string;
-    cameraPos: [number, number, number];
-    cameraTarget: [number, number, number]; // Look at target
-    blurGlobe: boolean; // Should the globe be blurred?
 };
 
 export const DEFENSE_SCENES: SceneDefinition[] = [
-    {
-        index: 0,
-        title: 'Overview',
-        cameraPos: [0, 0.8, 4.5],
-        cameraTarget: [0, 0, 0],
-        blurGlobe: true,
-    },
-    {
-        index: 1,
-        title: 'IMEC Backbone',
-        cameraPos: [1.8, 1.2, 2.8],
-        cameraTarget: [1.2, 0.5, 1.2], // Focused on Middle East
-        blurGlobe: false,
-    },
-    {
-        index: 2,
-        title: 'Threat Vectors',
-        cameraPos: [0.8, 0.2, 3.2],
-        cameraTarget: [0.5, 0.1, 1.5], // Focused on Bab el-Mandeb / Red Sea
-        blurGlobe: false,
-    },
-    {
-        index: 3,
-        title: 'Rival Corridors',
-        cameraPos: [1.2, 1.8, 2.5],
-        cameraTarget: [0.8, 1.0, 1.0], // Focused on Turkey / Iran
-        blurGlobe: false,
-    },
-    {
-        index: 4,
-        title: 'Digital Layer',
-        cameraPos: [2.0, 0.5, 3.0],
-        cameraTarget: [1.5, 0.2, 1.0], // Focused on Blue-Raman route
-        blurGlobe: false,
-    },
+    { index: 0, title: 'Overview' },
+    { index: 1, title: 'IMEC Backbone' },
+    { index: 2, title: 'Threat Vectors' },
+    { index: 3, title: 'Rival Corridors' },
+    { index: 4, title: 'Digital Layer' },
 ];
 
 interface DefenseContextType {
@@ -62,8 +28,6 @@ const DefenseContext = createContext<DefenseContextType | undefined>(undefined);
 export function DefenseProvider({ children }: { children: ReactNode }) {
     const [isDefenseMode, setIsDefenseMode] = useState(false);
     const [currentScene, setCurrentScene] = useState(0);
-
-    const pathname = usePathname();
 
     // Toggle Defense Mode with Cmd+D (or Ctrl+D)
     useEffect(() => {
@@ -103,16 +67,10 @@ export function DefenseProvider({ children }: { children: ReactNode }) {
         }
     }, [isDefenseMode]);
 
-    // Derived blur state: always true if NOT defense mode AND on non-map pages
-    const isMapPage = pathname === '/maps';
-    const activeBlur = isDefenseMode
-        ? DEFENSE_SCENES[currentScene].blurGlobe
-        : !isMapPage;
-
     const contextValue = {
         isDefenseMode,
         currentScene,
-        sceneData: { ...DEFENSE_SCENES[currentScene], blurGlobe: activeBlur },
+        sceneData: DEFENSE_SCENES[currentScene],
         nextScene: () => setCurrentScene((prev) => Math.min(prev + 1, DEFENSE_SCENES.length - 1)),
         prevScene: () => setCurrentScene((prev) => Math.max(prev - 1, 0)),
     };
@@ -142,12 +100,4 @@ export function DefenseProvider({ children }: { children: ReactNode }) {
             )}
         </DefenseContext.Provider>
     );
-}
-
-export function useDefenseMode() {
-    const context = useContext(DefenseContext);
-    if (context === undefined) {
-        throw new Error('useDefenseMode must be used within a DefenseProvider');
-    }
-    return context;
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 
@@ -19,11 +18,6 @@ const ImecMap = dynamic(() => import('@/components/ImecMap'), {
 });
 
 export default function MapPage() {
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    queueMicrotask(() => setMounted(true));
-  }, []);
 
   return (
     <div className="fixed inset-0 z-[9999] bg-gray-50 overflow-hidden">

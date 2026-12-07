@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation';
 
 export default function Template({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
-    const isMapPage = pathname === '/maps';
+    const isMapPage = pathname === '/map';
 
     return (
         <div
