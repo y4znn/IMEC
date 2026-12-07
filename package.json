@@ -10,12 +10,11 @@
   },
   "dependencies": {
     "@react-email/components": "^1.0.11",
-    "@types/mapbox-gl": "^3.4.1",
     "axios": "^1.13.6",
     "cheerio": "^1.2.0",
     "framer-motion": "^12.34.3",
     "lucide-react": "^0.575.0",
-    "mapbox-gl": "^3.25.0",
+    "maplibre-gl": "^6.21.0",
     "next": "16.1.6",
     "puppeteer": "^24.37.5",
     "react": "19.2.3",

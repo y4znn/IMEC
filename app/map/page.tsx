@@ -1,38 +1,23 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
 
-// Dynamically import the map component — no SSR (WebGL)
+// Dynamically import the WebGL map component — client-side only
 const ImecMap = dynamic(() => import('@/components/ImecMap'), {
   ssr: false,
   loading: () => (
-    <div className="w-full h-screen flex items-center justify-center bg-gray-50 font-mono text-slate-500 uppercase tracking-[0.2em] text-[10px]">
+    <div className="w-full h-screen flex items-center justify-center bg-[#f4f5f7] font-mono text-slate-500 uppercase tracking-[0.2em] text-[10px]">
       <div className="flex flex-col items-center gap-3">
-        <div className="w-6 h-6 border-2 border-gray-200 border-t-slate-700 rounded-full animate-spin" />
-        <span>Loading radar terminal...</span>
+        <div className="w-6 h-6 border-2 border-slate-200 border-t-slate-700 rounded-full animate-spin" />
+        <span>Initializing IMEC Corridor Cartography...</span>
       </div>
     </div>
   ),
 });
 
 export default function MapPage() {
-
   return (
-    <div className="fixed inset-0 z-[9999] bg-gray-50 overflow-hidden">
-      {/* ── Floating Navigation ── */}
-      <div className="absolute top-4 right-4 z-[500] flex items-center gap-2">
-        <Link
-          href="/"
-          className="flex items-center gap-1.5 bg-white border border-gray-200 text-gray-700 hover:text-gray-900 font-mono text-[9px] tracking-[0.15em] uppercase px-3 py-2 hover:bg-gray-50 hover:border-gray-300 transition-all shadow-sm"
-        >
-          <ArrowLeft size={12} />
-          Back
-        </Link>
-      </div>
-
-      {/* ── Full-Screen Map ── */}
+    <div className="fixed inset-0 z-[9999] bg-[#f4f5f7] overflow-hidden">
       <ImecMap />
     </div>
   );

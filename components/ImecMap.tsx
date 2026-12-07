@@ -1,1932 +1,1636 @@
 'use client';
 
-import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
-import mapboxgl from 'mapbox-gl';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  MapPin,
+  Search,
   Layers,
-  Activity,
-  X,
   Sun,
   Moon,
-  Cpu,
+  RotateCcw,
+  ArrowLeft,
+  X,
+  ChevronDown,
+  ChevronUp,
+  Anchor,
+  Cable,
   Zap,
   Shield,
-  Anchor,
-  Globe,
-  Database,
-  Search,
-  Users,
-  ActivitySquare,
-  ArrowLeft
+  BookOpen,
 } from 'lucide-react';
+import {
+  ALL_CORRIDOR_ASSETS,
+  ASSET_KIND_LABELS,
+  TRADE_FLOWS,
+  getAssetFocusTarget,
+  type CorridorAsset,
+} from '@/data/imec-corridor';
+import { registerCorridorIcons } from '@/lib/map/svgIcons';
+import {
+  buildCablesGeoJson,
+  buildChokepointsGeoJson,
+  buildCloudIncidentsGeoJson,
+  buildDataCentersGeoJson,
+  buildEnergyHubsGeoJson,
+  buildHighlightGeoJson,
+  buildHvdcGeoJson,
+  buildMaritimeGeoJson,
+  buildPipelinesGeoJson,
+  buildPortsGeoJson,
+  buildRailHubsGeoJson,
+  buildRailwaysGeoJson,
+  buildSecurityAnchorsGeoJson,
+  buildSecurityZonesGeoJson,
+} from '@/lib/map/corridorGeoJson';
+import AssetDetailDrawer from './AssetDetailDrawer';
 
-// Set Mapbox token
-mapboxgl.accessToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN || '';
+const CARTO_POSITRON_STYLE =
+  'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
+const CARTO_DARK_MATTER_STYLE =
+  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 
-// ── Data Schemas ───────────────────────────────────────────
-
-interface PortAsset {
-  id: string;
-  name: string;
-  country: string;
-  coordinates: [number, number];
-  unLocode: string;
-  teu: number;
-  capacityText: string;
-  draft: string;
-  turnaround: string;
-  ownership: string;
-  congestion: 'Low' | 'Moderate' | 'High';
-  vesselsTracked: number;
-  status: 'Active' | 'Under Expansion' | 'Inactive';
-  headlines: string[];
-}
-
-interface RailwayAsset {
-  id: string;
-  name: string;
-  status: 'Built' | 'Proposed';
-  length: string;
-  gauge: string;
-  provisions: string;
-  country: string;
-  coordinates: [number, number][];
-  headlines: string[];
-}
-
-interface DataCenterAsset {
-  id: string;
-  name: string;
-  city: string;
-  country: string;
-  coordinates: [number, number];
-  operator: string;
-  serversCount: string;
-  tier: string;
-  securityRating: string;
-}
-
-interface CableAsset {
-  id: string;
-  name: string;
-  landingPoints: string[];
-  status: 'Active' | 'Under Development';
-  owners: string;
-  suppliers: string;
-  securityRating: string;
-  coordinates: [number, number][];
-}
-
-interface EnergyAsset {
-  id: string;
-  name: string;
-  type: 'Pipeline' | 'HVDC Interconnector';
-  product: string;
-  capacity: string;
-  status: string;
-  route: string;
-  promoters: string;
-  coordinates: [number, number][];
-}
-
-interface AgreementAsset {
-  id: string;
-  name: string;
-  type: 'FTA' | 'Defense';
-  signedYear: string;
-  status: string;
-  members: string[];
-  provisions: string;
-  benefits: string;
-  developments: string[];
-  coordinates: [number, number][][][]; // Multi-polygons for shading
-}
-
-// ── Static Database (Direct alignment with Google Briefing Doc) ──
-
-const PORTS_DATABASE: PortAsset[] = [
-  {
-    id: 'jnpt',
-    name: 'Jawaharlal Nehru Port (JNPT), Mumbai',
-    country: 'India',
-    coordinates: [72.946, 18.948],
-    unLocode: 'INNSA',
-    teu: 10.0,
-    capacityText: '~10.0M TEU / Year',
-    draft: '15.0m',
-    turnaround: '1.5 Days',
-    ownership: 'Government of India / PSA International (Singapore)',
-    congestion: 'Moderate',
-    vesselsTracked: 24,
-    status: 'Active',
-    headlines: [
-      'JNPT handles record container volumes in Q1 2026.',
-      'New automated terminal systems reduce vessel wait times.'
-    ]
-  },
-  {
-    id: 'mundra',
-    name: 'Mundra Port',
-    country: 'India',
-    coordinates: [69.7317, 22.8397],
-    unLocode: 'INMUN',
-    teu: 8.0,
-    capacityText: '~8.0M TEU / Year',
-    draft: '16.5m',
-    turnaround: '1.2 Days',
-    ownership: 'Adani Ports (National) / DP World',
-    congestion: 'Moderate',
-    vesselsTracked: 18,
-    status: 'Active',
-    headlines: [
-      'Adani Ports announces new deep-water container terminal berths.',
-      'Strategic rail connectivity routes completed from Gujarat manufacturing belt.'
-    ]
-  },
-  {
-    id: 'mumbai_port',
-    name: 'Mumbai Port',
-    country: 'India',
-    coordinates: [72.8582, 18.9482],
-    unLocode: 'INBOM',
-    teu: 1.5,
-    capacityText: '75.15 MMT total cargo / Year',
-    draft: '12.5m',
-    turnaround: '2.0 Days',
-    ownership: 'Government of India (Mumbai Port Authority)',
-    congestion: 'Low',
-    vesselsTracked: 11,
-    status: 'Active',
-    headlines: [
-      'Mumbai Port undergoes major bulk/liquid capacity transformation.',
-      'Infrastructure updates approved for western industrial trade routes.'
-    ]
-  },
-  {
-    id: 'jebel_ali',
-    name: 'Port of Jebel Ali',
-    country: 'UAE',
-    coordinates: [55.0612, 25.0113],
-    unLocode: 'AEJEA',
-    teu: 19.4,
-    capacityText: '~19.4M TEU / Year',
-    draft: '17.0m',
-    turnaround: '1.1 Days',
-    ownership: 'DP World (State-backed)',
-    congestion: 'Low',
-    vesselsTracked: 42,
-    status: 'Active',
-    headlines: [
-      'DP World integrates AI logistics tracking across Jebel Ali terminals.',
-      'Etihad Rail cargo services officially commence from Jebel Ali.'
-    ]
-  },
-  {
-    id: 'khalifa',
-    name: 'Khalifa Port',
-    country: 'UAE',
-    coordinates: [54.6247, 24.8932],
-    unLocode: 'AEKHL',
-    teu: 8.0,
-    capacityText: '~8.0M TEU / Year',
-    draft: '18.0m',
-    turnaround: '1.2 Days',
-    ownership: 'Abu Dhabi Ports Group / CMA CGM (French)',
-    congestion: 'Low',
-    vesselsTracked: 19,
-    status: 'Active',
-    headlines: [
-      'Khalifa Port expands automated container yard.',
-      'French shipping major CMA CGM scales Mediterranean feeder routes.'
-    ]
-  },
-  {
-    id: 'fujairah',
-    name: 'Port of Fujairah',
-    country: 'UAE',
-    coordinates: [56.3658, 25.1612],
-    unLocode: 'AEFJR',
-    teu: 1.0,
-    capacityText: '~1.0M TEU / Year',
-    draft: '18.0m',
-    turnaround: '1.8 Days',
-    ownership: 'Government of Fujairah / DP World',
-    congestion: 'Low',
-    vesselsTracked: 15,
-    status: 'Under Expansion',
-    headlines: [
-      'Fujairah begins container capacity expansion to absorb Hormuz bypass cargo.',
-      'New rail terminal links Fujairah direct to Saudi border.'
-    ]
-  },
-  {
-    id: 'duqm',
-    name: 'Port of Duqm',
-    country: 'Oman',
-    coordinates: [57.7513, 19.6738],
-    unLocode: 'OMDQM',
-    teu: 3.5,
-    capacityText: '~3.5M TEU / Year',
-    draft: '19.0m',
-    turnaround: '1.6 Days',
-    ownership: 'Asyad Ports Oman / Consortium Antwerp Port (Belgium)',
-    congestion: 'Low',
-    vesselsTracked: 8,
-    status: 'Under Expansion',
-    headlines: [
-      'Oman signs Belgium consortium deal to scale Duqm container operations.',
-      'Special Economic Zone at Duqm attracts $2.4B in logistics investments.'
-    ]
-  },
-  {
-    id: 'salalah',
-    name: 'Port of Salalah',
-    country: 'Oman',
-    coordinates: [54.0112, 16.9423],
-    unLocode: 'OMSLL',
-    teu: 6.5,
-    capacityText: '~6.5M TEU / Year',
-    draft: '18.5m',
-    turnaround: '1.3 Days',
-    ownership: 'APM Terminals (Danish) / Asyad Ports',
-    congestion: 'Moderate',
-    vesselsTracked: 20,
-    status: 'Active',
-    headlines: [
-      'Salalah Port increases transshipment links to East Africa.',
-      'New hybrid cranes deployed to improve turnaround efficiency.'
-    ]
-  },
-  {
-    id: 'dammam',
-    name: 'King Abdulaziz Port, Dammam',
-    country: 'Saudi Arabia',
-    coordinates: [50.1753, 26.4328],
-    unLocode: 'SADMM',
-    teu: 3.5,
-    capacityText: '~3.5M TEU / Year',
-    draft: '16.0m',
-    turnaround: '1.4 Days',
-    ownership: 'Saudi Ports Authority (Mawani)',
-    congestion: 'Low',
-    vesselsTracked: 14,
-    status: 'Active',
-    headlines: [
-      'Dammam Port reports 12% growth in container volume.',
-      'New cargo rail connection to Riyadh dry port launched.'
-    ]
-  },
-  {
-    id: 'jeddah',
-    name: 'Jeddah Islamic Port',
-    country: 'Saudi Arabia',
-    coordinates: [39.1601, 21.4658],
-    unLocode: 'SAJED',
-    teu: 13.0,
-    capacityText: '~13.0M TEU / Year',
-    draft: '16.5m',
-    turnaround: '1.5 Days',
-    ownership: 'Saudi Ports Authority / DP World / RSGT',
-    congestion: 'High',
-    vesselsTracked: 22,
-    status: 'Active',
-    headlines: [
-      'Jeddah Port handles massive transshipments despite Red Sea shipping detours.',
-      'DP World expands automated container yard at Jeddah.'
-    ]
-  },
-  {
-    id: 'aqaba',
-    name: 'Port of Aqaba',
-    country: 'Jordan',
-    coordinates: [35.0118, 29.5267],
-    unLocode: 'JOAQB',
-    teu: 1.3,
-    capacityText: '~1.3M TEU / Year',
-    draft: '15.0m',
-    turnaround: '2.0 Days',
-    ownership: 'Aqaba Development Corp / APM Terminals',
-    congestion: 'Moderate',
-    vesselsTracked: 6,
-    status: 'Active',
-    headlines: [
-      'Jordan and UAE sign $2.3B deal for Aqaba railway line.',
-      'Aqaba Port scales bulk cargo operations.'
-    ]
-  },
-  {
-    id: 'haifa',
-    name: 'Port of Haifa',
-    country: 'Israel',
-    coordinates: [34.9892, 32.7940],
-    unLocode: 'ILHFA',
-    teu: 1.5,
-    capacityText: '~1.5M TEU / Year',
-    draft: '15.5m',
-    turnaround: '2.1 Days',
-    ownership: 'Adani Group (India) 70% / Gadot Group (Israel) 30% | Chinese state-owned SIPG operates adjacent Bay Port under 25-yr lease.',
-    congestion: 'High',
-    vesselsTracked: 12,
-    status: 'Active',
-    headlines: [
-      'Security review initiated regarding SIPGs Bay Port lease at Haifa.',
-      'Haifa terminal reports logistics backlogs amidst regional friction.'
-    ]
-  },
-  {
-    id: 'ashdod',
-    name: 'Port of Ashdod',
-    country: 'Israel',
-    coordinates: [34.6478, 31.8175],
-    unLocode: 'ILASD',
-    teu: 1.5,
-    capacityText: '~1.5M TEU / Year',
-    draft: '15.0m',
-    turnaround: '1.9 Days',
-    ownership: 'Israel Ports Authority / TIL (Swiss)',
-    congestion: 'Moderate',
-    vesselsTracked: 9,
-    status: 'Active',
-    headlines: [
-      'Ashdod absorbs cargo diverted from Red Sea blockades.',
-      'Upgrade plans approved to double container yard capacity.'
-    ]
-  },
-  {
-    id: 'piraeus',
-    name: 'Port of Piraeus',
-    country: 'Greece',
-    coordinates: [23.6371, 37.9475],
-    unLocode: 'GRPIR',
-    teu: 7.2,
-    capacityText: '~7.2M TEU / Year',
-    draft: '16.0m',
-    turnaround: '1.4 Days',
-    ownership: 'COSCO Shipping (China)',
-    congestion: 'Moderate',
-    vesselsTracked: 31,
-    status: 'Active',
-    headlines: [
-      'COSCO reports record EU-bound transshipments via Piraeus.',
-      'European Council debates digital security toolbox vetting for Piraeus terminals.'
-    ]
-  },
-  {
-    id: 'trieste',
-    name: 'Port of Trieste',
-    country: 'Italy',
-    coordinates: [13.7631, 45.6582],
-    unLocode: 'ITTRS',
-    teu: 1.0,
-    capacityText: '~1.0M TEU / Year',
-    draft: '18.0m',
-    turnaround: '1.3 Days',
-    ownership: 'AdSP Italy / HHLA (German)',
-    congestion: 'Low',
-    vesselsTracked: 7,
-    status: 'Active',
-    headlines: [
-      'Trieste Port records increase in Central European rail exports.',
-      'HHLA expands terminal infrastructure at Trieste.'
-    ]
-  },
-  {
-    id: 'genoa',
-    name: 'Port of Genoa',
-    country: 'Italy',
-    coordinates: [8.9463, 44.4056],
-    unLocode: 'ITGOA',
-    teu: 3.0,
-    capacityText: '~3.0M TEU / Year',
-    draft: '15.0m',
-    turnaround: '1.6 Days',
-    ownership: 'AdSP Italy / PSA International (Singapore)',
-    congestion: 'Moderate',
-    vesselsTracked: 16,
-    status: 'Active',
-    headlines: [
-      'Genoa terminal links directly to Alpine rail network.',
-      'Suez detour bypass increases container rates at Genoa.'
-    ]
-  },
-  {
-    id: 'marseille',
-    name: 'Port of Marseille-Fos',
-    country: 'France',
-    coordinates: [4.9768, 43.4345],
-    unLocode: 'FRMRS',
-    teu: 1.5,
-    capacityText: '~1.5M TEU / Year',
-    draft: '15.5m',
-    turnaround: '1.7 Days',
-    ownership: 'Grand Port Maritime de Marseille (State)',
-    congestion: 'Low',
-    vesselsTracked: 11,
-    status: 'Active',
-    headlines: [
-      'Marseille-Fos expands container berths to handle larger vessels.',
-      'New subsea fiber landing station commissioned at Marseille.'
-    ]
-  },
-  {
-    id: 'tartus',
-    name: 'Tartus Port (Alternative)',
-    country: 'Syria',
-    coordinates: [35.8789, 34.9048],
-    unLocode: 'SYTAR',
-    teu: 2.0,
-    capacityText: '2.0M TEU / Year Equivalent',
-    draft: '14.5m',
-    turnaround: '2.5 Days',
-    ownership: 'DP World (30-year concession)',
-    congestion: 'Low',
-    vesselsTracked: 3,
-    status: 'Under Expansion',
-    headlines: [
-      'DP World signs landmark 30-year deal to develop Tartus Port.',
-      'Syrian infrastructure projects attract Gulf logistics interest.'
-    ]
-  },
-  {
-    id: 'latakia',
-    name: 'Latakia Port (Alternative)',
-    country: 'Syria',
-    coordinates: [35.7876, 35.5312],
-    unLocode: 'SYLTK',
-    teu: 1.8,
-    capacityText: '1.8M TEU / Year Equivalent',
-    draft: '14.0m',
-    turnaround: '2.3 Days',
-    ownership: 'CMA CGM (French)',
-    congestion: 'Low',
-    vesselsTracked: 4,
-    status: 'Under Expansion',
-    headlines: [
-      'CMA CGM announces €200M Latakia port expansion.',
-      'Latakia terminal upgrades container processing software.'
-    ]
-  },
-  {
-    id: 'riyadh_dry_port',
-    name: 'Riyadh Dry Port',
-    country: 'Saudi Arabia',
-    coordinates: [46.7249, 24.6402],
-    unLocode: 'SARYD',
-    teu: 1.2,
-    capacityText: '1.2M TEU / Year',
-    draft: 'Land Terminal',
-    turnaround: '0.8 Days',
-    ownership: 'Saudi Railway Company (SAR)',
-    congestion: 'Moderate',
-    vesselsTracked: 0,
-    status: 'Active',
-    headlines: [
-      'Riyadh dry terminal handles record daily trains from Eastern province.',
-      'SAR implements smart cargo pre-clearing.'
-    ]
-  },
-  {
-    id: 'al_haditha_terminal',
-    name: 'Al Haditha Terminal',
-    country: 'Saudi Arabia',
-    coordinates: [37.1597, 31.4553],
-    unLocode: 'SAHDT',
-    teu: 0.5,
-    capacityText: '500k Containers / Year',
-    draft: 'Land Border',
-    turnaround: '1.4 Days',
-    ownership: 'Saudi Railway Company (SAR)',
-    congestion: 'Low',
-    vesselsTracked: 0,
-    status: 'Active',
-    headlines: [
-      'Border yard capacity expanded for container offloads.',
-      'Saudi-Jordan rail connector plans proceed to design stage.'
-    ]
-  }
+const CORRIDOR_BOUNDS: [[number, number], [number, number]] = [
+  [3.0, 11.5],
+  [76.0, 48.5],
 ];
 
-const RAILWAYS_DATABASE: RailwayAsset[] = [
-  {
-    id: 'etihad_rail',
-    name: 'Etihad Rail Freight Network',
-    status: 'Built',
-    length: '1,200 km',
-    gauge: 'Standard (1,435 mm)',
-    provisions: 'Main UAE corridor linking Fujairah bypass port to Jebel Ali, Khalifa, and Ghuwaifat border.',
-    country: 'UAE',
-    coordinates: [[56.36, 25.16], [55.06, 25.01], [54.37, 24.45], [51.62, 24.08]],
-    headlines: [
-      'Etihad Rail officially launches commercial operations.',
-      'Weekly container freight volumes reach record highs between Abu Dhabi and Fujairah.'
-    ]
-  },
-  {
-    id: 'uae_saudi_link',
-    name: 'UAE – Saudi Arabia Cross-Border Link',
-    status: 'Proposed',
-    length: '290 km',
-    gauge: 'Standard (1,435 mm)',
-    provisions: 'Connects UAE al-Ghuwaifat border terminal to Saudi East cargo track at Haradh/Dammam.',
-    country: 'UAE & Saudi Arabia',
-    coordinates: [[51.62, 24.08], [49.5, 24.0], [50.17, 26.43]],
-    headlines: [
-      'UAE-Saudi cross border link enters bidding/tender phase.',
-      'Bilateral committees align regulatory frameworks for freight transits.'
-    ]
-  },
-  {
-    id: 'saudi_east_north',
-    name: 'Saudi East Cargo & North Rail Network',
-    status: 'Built',
-    length: '1,749 km',
-    gauge: 'Standard (1,435 mm)',
-    provisions: 'Bypasses Hormuz chokepoints by connecting Dammam and Riyadh directly to Al Haditha Jordan border.',
-    country: 'Saudi Arabia',
-    coordinates: [[50.17, 26.43], [46.72, 24.64], [43.9, 26.3], [41.0, 27.5], [37.1597, 31.4553]],
-    headlines: [
-      'SAR officially launches consolidated active overland cargo corridor.',
-      'Double-stack container test runs completed from Riyadh inland ports.'
-    ]
-  },
-  {
-    id: 'saudi_jordan_link',
-    name: 'Saudi Arabia – Jordan Cross-Border Link',
-    status: 'Proposed',
-    length: '180 km',
-    gauge: 'Standard (1,435 mm)',
-    provisions: 'Extends from Al Haditha Saudi railhead into Jordanian rail network.',
-    country: 'Saudi Arabia & Jordan',
-    coordinates: [[37.1597, 31.4553], [36.0, 31.8], [35.01, 29.52]],
-    headlines: [
-      'Truck-to-rail container transfers continue at Al Haditha border depot.',
-      'Jordanian Ministry of Transport drafts standard-gauge border terminal design.'
-    ]
-  },
-  {
-    id: 'jordan_aqaba_project',
-    name: 'Jordan Aqaba Railway Project',
-    status: 'Proposed',
-    length: '360 km',
-    gauge: 'Standard (1,435 mm)',
-    provisions: 'Links mining zones and inland hubs directly to Port of Aqaba. Anchored by UAE-funded package.',
-    country: 'Jordan',
-    coordinates: [[35.01, 29.52], [36.0, 31.5]],
-    headlines: [
-      'UAE signs $2.3B investment deal to construct and operate Aqaba Rail corridor.',
-      'Environmental assessments completed for standard-gauge track alignments.'
-    ]
-  },
-  {
-    id: 'jordan_israel_link',
-    name: 'Jordan – Israel Cross-Border Link',
-    status: 'Proposed',
-    length: '15 km',
-    gauge: 'Standard (1,435 mm)',
-    provisions: 'Strategic corridor between Jordan River border crossing and Israel Beit She\'an rail network.',
-    country: 'Jordan & Israel',
-    coordinates: [[36.0, 31.8], [35.5, 32.5], [35.0, 32.79]],
-    headlines: [
-      'Jordan-Israel link faces regional geopolitical negotiations.',
-      'Alternative logistics corridors evaluated to bypass land borders.'
-    ]
-  },
-  {
-    id: 'israel_port_link',
-    name: 'Haifa Port Rail Link',
-    status: 'Built',
-    length: '60 km',
-    gauge: 'Standard (1,435 mm)',
-    provisions: 'Connects Haifa maritime terminals to Beit She\'an network, providing the Levant cargo outlet.',
-    country: 'Israel',
-    coordinates: [[35.0, 32.79], [34.9892, 32.7940]],
-    headlines: [
-      'Haifa rail connection reports operational readiness for container freights.',
-      'New cargo yards commissioned to handle container diversions.'
-    ]
+const MAX_BOUNDS: [[number, number], [number, number]] = [
+  [-20.0, 0.0],
+  [98.0, 60.0],
+];
+
+type LayerKey =
+  | 'maritime'
+  | 'ports'
+  | 'railways'
+  | 'cables'
+  | 'datacenters'
+  | 'incidents'
+  | 'energyHubs'
+  | 'pipelines'
+  | 'hvdc'
+  | 'chokepoints'
+  | 'securityZones';
+
+const LAYER_MAP_IDS: Record<LayerKey, string[]> = {
+  maritime: [
+    'maritime-core-casing',
+    'maritime-core-line',
+    'maritime-bypass-line',
+    'maritime-suez-line',
+  ],
+  ports: ['ports-symbol'],
+  railways: [
+    'rail-casing',
+    'rail-built-line',
+    'rail-construction-line',
+    'rail-not-built-line',
+    'rail-hubs-symbol',
+  ],
+  cables: ['cables-casing', 'cables-active-line', 'cables-proposed-line'],
+  datacenters: ['datacenters-symbol'],
+  incidents: ['incidents-symbol'],
+  energyHubs: ['energy-hubs-symbol'],
+  pipelines: ['pipelines-op-line', 'pipelines-planned-line'],
+  hvdc: ['hvdc-commissioning-line', 'hvdc-planned-line'],
+  chokepoints: ['chokepoints-symbol'],
+  securityZones: [
+    'security-zones-fill',
+    'security-zones-outline',
+    'security-anchors-symbol',
+  ],
+};
+
+function assetKindToLayerKey(kind: CorridorAsset['kind']): LayerKey {
+  switch (kind) {
+    case 'maritime-leg':
+      return 'maritime';
+    case 'port':
+      return 'ports';
+    case 'railway':
+    case 'rail-hub':
+      return 'railways';
+    case 'subsea-cable':
+      return 'cables';
+    case 'data-center':
+      return 'datacenters';
+    case 'cloud-incident':
+      return 'incidents';
+    case 'energy-hub':
+      return 'energyHubs';
+    case 'pipeline':
+      return 'pipelines';
+    case 'hvdc':
+      return 'hvdc';
+    case 'chokepoint':
+      return 'chokepoints';
+    case 'security-mechanism':
+      return 'securityZones';
   }
-];
-
-// Table 5: Country-based Data Center Sovereign Ecosystems
-const DATA_CENTERS_DATABASE: DataCenterAsset[] = [
-  { id: 'dc_india', name: 'India Sovereign Data Ecosystem', city: 'Mumbai / Chennai / Noida', country: 'India', coordinates: [72.8777, 19.0760], operator: 'CtrlS, Nxtra, Yotta, NTT, AWS, Google', serversCount: '150+ Facilities', tier: 'Tier III / IV Scale', securityRating: 'Sovereign-Ready / FDI Secure' },
-  { id: 'dc_uae', name: 'UAE Regional Aggregator Hub', city: 'Dubai / Abu Dhabi', country: 'UAE', coordinates: [54.3773, 24.4539], operator: 'Khazna, Equinix, Moro Hub, Microsoft, AWS', serversCount: '50+ Facilities', tier: 'Tier III / IV Hub', securityRating: 'Premier Regional Data Aggregator' },
-  { id: 'dc_saudi', name: 'Saudi Arabia Sovereign Cloud', city: 'Riyadh / Jeddah / NEOM', country: 'Saudi Arabia', coordinates: [46.7219, 24.6877], operator: 'center3 (stc group), Mobily, NEOM Cloud', serversCount: '35+ Facilities', tier: 'Tier IV Cloud Core', securityRating: 'Sovereign Cloud Localisation' },
-  { id: 'dc_jordan', name: 'Jordan Terrestrial Bridge', city: 'Aqaba / Amman', country: 'Jordan', coordinates: [35.9304, 31.9454], operator: 'Aqaba IX, Naitel Gateway', serversCount: '5–10 Facilities', tier: 'Tier III Edge', securityRating: 'Critical Red Sea Bridge Link' },
-  { id: 'dc_israel', name: 'Israel Cyber & AI Hub', city: 'Tel Aviv / Haifa', country: 'Israel', coordinates: [34.7818, 32.0853], operator: 'Serverfarm, EdgeConneX, AWS, Google Cloud', serversCount: '30+ Facilities', tier: 'Tier III R&D Edge', securityRating: 'Cybersecurity R&D Hub' },
-  { id: 'dc_greece', name: 'Greece EU Digital Gateway', city: 'Athens / Chania', country: 'Greece', coordinates: [23.7275, 37.9838], operator: 'Digital Realty, DATA4, Microsoft Hub', serversCount: '15+ Facilities', tier: 'Tier III Gateway', securityRating: 'EU Digital Gateway' },
-  { id: 'dc_italy', name: 'Italy Southern Digital Axis', city: 'Milan / Rome / Palermo', country: 'Italy', coordinates: [9.1900, 45.4642], operator: 'Aruba, Sparkle, Equinix, Vantage', serversCount: '135+ Facilities', tier: 'Tier IV Edge Cluster', securityRating: 'Southern European Axis' },
-  { id: 'dc_france', name: 'France Connectivity Capital', city: 'Marseille / Paris', country: 'France', coordinates: [5.3698, 43.2965], operator: 'OVHcloud, Orange, Digital Realty, Equinix', serversCount: '260+ Facilities', tier: 'Tier IV Sovereign Core', securityRating: 'Global Connectivity Capital' }
-];
-
-// Table 4: Subsea Cables
-const CABLES_DATABASE: CableAsset[] = [
-  {
-    id: 'blue_raman',
-    name: 'Blue & Raman Cable System',
-    landingPoints: ['Genoa (Italy)', 'Marseille (France)', 'Chania (Greece)', 'Tel Aviv (Israel)', 'Aqaba (Jordan)', 'Dubah (Saudi Arabia)', 'Mumbai (India)'],
-    status: 'Under Development',
-    owners: 'Google, Sparkle, Zain Omantel Intl.',
-    suppliers: 'Alcatel Submarine Networks (ASN)',
-    securityRating: 'Trusted Connectivity (EU Toolbox Approved)',
-    coordinates: [[5.3698, 43.2965], [8.94, 44.4], [12.0, 37.0], [23.63, 37.94], [34.98, 32.79], [35.01, 29.52], [39.16, 21.46], [54.01, 16.94], [72.946, 18.948]]
-  },
-  {
-    id: 'emc_cable',
-    name: 'East to Med Corridor (EMC)',
-    landingPoints: ['Marseille (France)', 'Genoa (Italy)', 'Athens (Greece)', 'Tel Aviv (Israel)', 'Jeddah (Saudi Arabia)'],
-    status: 'Active',
-    owners: 'EMC Subsea Cable Co. (stc, Cyta, PPC, TTSA)',
-    suppliers: 'Alcatel Submarine Networks (ASN)',
-    securityRating: 'Trusted Corridor (French Strategic Oversight)',
-    coordinates: [[5.36, 43.2], [8.94, 44.40], [23.63, 37.94], [34.98, 32.79], [39.16, 21.46]]
-  },
-  {
-    id: 'iex_cable',
-    name: 'India-Europe Express (IEX)',
-    landingPoints: ['Mumbai (India)', 'Salalah (Oman)', 'Jeddah (Saudi Arabia)', 'Suez (Egypt)', 'Athens (Greece)', 'Marseille (France)'],
-    status: 'Active',
-    owners: 'Reliance Jio Infocomm',
-    suppliers: 'SubCom',
-    securityRating: 'National Champion Managed',
-    coordinates: [[72.946, 18.948], [54.01, 16.94], [39.16, 21.46], [32.32, 29.93], [23.63, 37.94], [5.36, 43.2]]
-  },
-  {
-    id: 'medusa_cable',
-    name: 'Medusa Cable',
-    landingPoints: ['Portugal', 'Spain', 'Marseille (France)', 'Italy', 'Cyprus', 'Egypt', 'Syria', 'Lebanon'],
-    status: 'Active',
-    owners: 'AFR-IX telecom',
-    suppliers: 'Alcatel Submarine Networks (ASN)',
-    securityRating: 'EU Strategic Infrastructure Approved',
-    coordinates: [[-9.13, 38.72], [2.17, 41.38], [5.36, 43.29], [13.36, 38.11], [33.0, 34.5], [31.2, 30.0], [35.8, 34.9], [35.5, 33.8]]
-  },
-  {
-    id: 'greenmed_cable',
-    name: 'GreenMed System',
-    landingPoints: ['Genoa (Italy)', 'Balkans', 'Chania (Greece)', 'Aqaba (Jordan)'],
-    status: 'Active',
-    owners: 'Sparkle',
-    suppliers: 'Alcatel Submarine Networks (ASN), Elettra Tlc',
-    securityRating: 'EU Sovereign Security Compliance',
-    coordinates: [[8.94, 44.40], [18.0, 42.0], [24.0, 35.5], [35.01, 29.52]]
-  },
-  {
-    id: 'eu_africa_india',
-    name: 'EU-Africa-India Corridor',
-    landingPoints: ['Marseille (France)', 'Djibouti', 'Mumbai (India)'],
-    status: 'Active',
-    owners: 'Géant, EIB, European Commission',
-    suppliers: 'European private sector consortia (ASN-led)',
-    securityRating: 'Multilateral Trusted Security Shield',
-    coordinates: [[5.36, 43.29], [43.14, 11.57], [72.946, 18.948]]
-  }
-];
-
-// Tables 6 & 7: Energy Integration
-const ENERGY_DATABASE: EnergyAsset[] = [
-  {
-    id: 'eastmed_pipe',
-    name: 'EastMed Pipeline Project',
-    type: 'Pipeline',
-    product: 'Natural Gas (H2-ready)',
-    capacity: '10 BCM / Year',
-    status: 'Permitting / Paused (Geopolitical dispute with Turkey)',
-    route: 'Israel Levantine Basin ↔ Cyprus ↔ Greece ↔ Italy',
-    promoters: 'IGI Poseidon (Edison Italy, DEPA Greece)',
-    coordinates: [[34.8, 32.0], [33.0, 34.5], [24.5, 35.0], [23.5, 38.0], [18.49, 40.14]]
-  },
-  {
-    id: 'south2_corridor',
-    name: 'SoutH2 Corridor',
-    type: 'Pipeline',
-    product: 'Green Hydrogen',
-    capacity: '4 Million Tonnes / Year',
-    status: 'Planned (EU Project of Common Interest)',
-    route: 'Algeria ↔ Tunisia ↔ Italy ↔ Austria ↔ Germany',
-    promoters: 'Snam (Italy)',
-    coordinates: [[3.27, 32.93], [8.83, 35.17], [12.58, 37.65], [12.8, 42.0], [9.19, 45.46]]
-  },
-  {
-    id: 'h2_poseidon',
-    name: 'H2Poseidon',
-    type: 'Pipeline',
-    product: '100% Green Hydrogen',
-    capacity: '2.5 Million Tonnes / Year',
-    status: 'Planned',
-    route: 'Greece ↔ Italy (Ionian Sea Crossing)',
-    promoters: 'IGI Poseidon (Edison, DEPA)',
-    coordinates: [[20.26, 39.50], [18.49, 40.14]]
-  },
-  {
-    id: 'saudi_ew_pipeline',
-    name: 'Saudi East-West Crude Pipeline',
-    type: 'Pipeline',
-    product: 'Crude Oil / NGLs',
-    capacity: '5.0 Million Barrels / Day',
-    status: 'Existing (Bypasses Strait of Hormuz)',
-    route: 'Saudi Eastern Province (Abqaiq) ↔ Yanbu (Red Sea)',
-    promoters: 'Saudi Aramco',
-    coordinates: [[49.68, 25.93], [46.72, 24.64], [38.22, 24.09]]
-  },
-  {
-    id: 'neom_h2',
-    name: 'NEOM Green Hydrogen Export',
-    type: 'Pipeline',
-    product: 'Ammonia / H2 Export',
-    capacity: '2.5 Million Tonnes / Year equivalent',
-    status: 'Under Construction',
-    route: 'Saudi Arabia (NEOM) ↔ Global export via ships/pipes',
-    promoters: 'ACWA Power, Air Products',
-    coordinates: [[35.0, 28.5], [34.0, 27.5]]
-  },
-  {
-    id: 'great_sea_interconnector',
-    name: 'Great Sea Interconnector',
-    type: 'HVDC Interconnector',
-    product: 'Electricity Grid',
-    capacity: '2,000 MW (Offshore HVDC)',
-    status: 'Under Construction (Expected 2029)',
-    route: 'Israel ↔ Cyprus ↔ Crete (Greece)',
-    promoters: 'Nexans / EuroAsia Interconnector / EU PCI',
-    coordinates: [[34.8, 32.0], [33.0, 34.5], [24.5, 35.0], [23.8, 37.8]]
-  },
-  {
-    id: 'egypt_ksa_link',
-    name: 'Egypt-KSA Interconnection',
-    type: 'HVDC Interconnector',
-    product: 'Electricity Grid',
-    capacity: '3,000 MW',
-    status: 'Final Stage (Phase 1 operational 2025)',
-    route: 'Saudi Arabia ↔ Egypt',
-    promoters: 'Saudi Electricity Company / ONGC Egypt',
-    coordinates: [[46.72, 24.64], [36.56, 28.38], [34.8, 28.2], [31.2, 30.0]]
-  },
-  {
-    id: 'india_uae_hvdc',
-    name: 'India–UAE HVDC Subsea Link',
-    type: 'HVDC Interconnector',
-    product: 'Electricity Grid',
-    capacity: '2,000 MW',
-    status: 'Feasibility Stage (OSOWOG framework)',
-    route: 'India (Mundra) ↔ UAE (Fujairah)',
-    promoters: 'Power Grid Corporation of India / TAQA UAE',
-    coordinates: [[69.73, 22.84], [56.36, 25.18]]
-  },
-  {
-    id: 'india_saudi_hvdc',
-    name: 'India–Saudi Arabia HVDC Link',
-    type: 'HVDC Interconnector',
-    product: 'Electricity Grid',
-    capacity: '2,000 MW',
-    status: 'Feasibility Stage',
-    route: 'India (Mundra) ↔ Saudi Arabia',
-    promoters: 'Power Grid Corporation of India',
-    coordinates: [[69.73, 22.84], [54.01, 16.94], [46.72, 24.64]]
-  },
-  {
-    id: 'elmed_interconnector',
-    name: 'ELMED Interconnector',
-    type: 'HVDC Interconnector',
-    product: 'Electricity Grid',
-    capacity: '600 MW',
-    status: 'Permitting (Expected 2028)',
-    route: 'Tunisia ↔ Sicily (Italy)',
-    promoters: 'Terna, built by Prysmian',
-    coordinates: [[10.18, 36.8], [12.58, 37.65]]
-  },
-  {
-    id: 'gregy_interconnector',
-    name: 'GREGY Interconnector',
-    type: 'HVDC Interconnector',
-    product: 'Electricity Grid',
-    capacity: '3,000 MW',
-    status: 'Feasibility Study',
-    route: 'Egypt ↔ Greece',
-    promoters: 'Elica Group (Copelouzos)',
-    coordinates: [[31.2, 30.0], [23.63, 37.94]]
-  },
-  {
-    id: 'eurogulf_interconnector',
-    name: 'EuroGulf Interconnector',
-    type: 'HVDC Interconnector',
-    product: 'Electricity Grid',
-    capacity: '2,000 MW',
-    status: 'Under Consideration',
-    route: 'Saudi Arabia ↔ Egypt ↔ Cyprus ↔ EU',
-    promoters: 'EuroAsia Interconnector Group',
-    coordinates: [[46.72, 24.64], [31.2, 30.0], [33.0, 34.5], [23.63, 37.94]]
-  }
-];
-
-// Table 8: Strategic Defense Shields & Security Pacts
-const AGREEMENTS_DATABASE: AgreementAsset[] = [
-  {
-    id: 'gcc_market',
-    name: 'GCC Common Market',
-    type: 'FTA',
-    signedYear: '2008 (Upgraded 2024)',
-    status: 'In Force',
-    members: ['Saudi Arabia', 'UAE', 'Oman', 'Qatar', 'Kuwait', 'Bahrain'],
-    provisions: 'Zero internal customs, unified tariff borders, free capital movement.',
-    benefits: 'Seamless trans-desert rail freight cargo routing without border transit duties.',
-    developments: [
-      'GCC Customs Union integrates digital rail manifest clearance systems.',
-      'Sovereign transit agreements approved for UAE-Saudi cross-border links.'
-    ],
-    coordinates: [
-      [[[34.5, 29.5], [48.0, 30.0], [60.0, 25.0], [59.0, 22.0], [54.0, 16.5], [44.0, 12.5], [35.0, 22.0], [34.5, 29.5]]]
-    ]
-  },
-  {
-    id: 'eu_market',
-    name: 'EU Single Market',
-    type: 'FTA',
-    signedYear: '1993',
-    status: 'In Force',
-    members: ['France', 'Italy', 'Greece', 'Germany', 'Austria', 'Spain', 'Belgium'],
-    provisions: 'Four freedoms: free movement of goods, capital, services, and people.',
-    benefits: 'Allows container cargo landed in Piraeus, Genoa, or Trieste to circulate without customs.',
-    developments: [
-      'EU Submarine Cable Security Toolbox integrated into maritime network protocols.',
-      'CBAM adjustments introduced on hydrogen pipelines crossing external borders.'
-    ],
-    coordinates: [
-      [[[-9.0, 38.0], [15.0, 38.0], [25.0, 36.0], [30.0, 45.0], [20.0, 54.0], [2.0, 50.0], [-9.0, 38.0]]]
-    ]
-  },
-  {
-    id: 'india_uae_cepa',
-    name: 'India–UAE Comprehensive Economic Partnership (CEPA)',
-    type: 'FTA',
-    signedYear: '2022',
-    status: 'In Force',
-    members: ['India', 'UAE'],
-    provisions: 'Elimination of tariffs on 90% of goods, digital trade rules, investment guarantees.',
-    benefits: 'Underwrites the East Corridor maritime leg, lowering shipping duty overheads by 15%.',
-    developments: [
-      'Bilateral trade reaches historic high of $90B.',
-      'Joint industrial parks launched in Gujarat and Abu Dhabi to support corridor exports.'
-    ],
-    coordinates: [
-      [[[68.1, 23.0], [72.0, 31.0], [77.0, 35.0], [88.0, 27.0], [92.0, 21.0], [80.0, 6.0], [72.0, 8.0], [68.1, 23.0]]],
-      [[[34.5, 29.5], [48.0, 30.0], [60.0, 25.0], [59.0, 22.0], [54.0, 16.5], [44.0, 12.5], [35.0, 22.0], [34.5, 29.5]]]
-    ]
-  },
-  {
-    id: 'aspides_shield',
-    name: 'EUNAVFOR Operation Aspides',
-    type: 'Defense',
-    signedYear: '2024',
-    status: 'Active Command',
-    members: ['European Union', 'Regional Escort Entities'],
-    provisions: 'Defensive naval convoy screens to safeguard commercial shipping lanes in Red Sea/Bab al-Mandab.',
-    benefits: 'Secures alternative Suez routes and Levantine sea lanes against asymmetric threat profiles.',
-    developments: [
-      'EU Aspides task force unifies coordination with regional naval anchors.',
-      'Over 400 container ships escorted with zero casualties reported under naval canopy.'
-    ],
-    coordinates: [
-      [[[32.32, 29.93], [35.0, 26.0], [39.5, 18.0], [43.25, 12.60], [40.0, 11.0], [31.0, 20.0], [32.32, 29.93]]]
-    ]
-  },
-  {
-    id: 'akashteer_dome',
-    name: 'Akashteer Air Defense Command Network',
-    type: 'Defense',
-    signedYear: '2025',
-    status: 'Active Canopy',
-    members: ['UAE', 'India Defense Primes (BEL)'],
-    provisions: 'Akashteer tactical air defense command network unifies Gulf multi-sensor radar infrastructure.',
-    benefits: 'Shields land corridors and ports in Jebel Ali and Fujairah against drone/missile attacks.',
-    developments: [
-      'UAE integrates Akashteer systems with Israeli anti-drone defensive batteries.',
-      'EDGE group coordinates technology sharing and radar sensor co-development.'
-    ],
-    coordinates: [
-      [[[52.0, 22.0], [58.0, 22.0], [58.0, 27.0], [52.0, 27.0], [52.0, 22.0]]]
-    ]
-  }
-];
-
-// Strategic Update Log Bulletins
-const NEWS_BULLETINS = [
-  'UPDATE: India-UAE CEPA trade volumes surge 15% in Q1 2026 under expanded tariff removals.',
-  'INFRASTRUCTURE: Jordan standard-gauge rail network secures $2.3B UAE construction funding grant.',
-  'RADAR: UAE Akashteer tactical air defense canopy unifies regional Gulf multi-sensor monitoring.',
-  'CABLES: EU Submarine Cable Security Toolbox implementation begins landing station audits.',
-  'POWER: Egypt-KSA Interconnection (3000 MW) enters final load-balancing testing stage.',
-  'SECURITY: EUNAVFOR Aspides Task Force increases naval escort frequencies through Red Sea corridors.',
-  'PORT EXPANSION: Fujairah and Duqm fast-track container berths to absorb Hormuz bypass cargo.',
-  'HYDROGEN: Algeria-Italy SoutH2 green hydrogen corridor files design updates to EU Commission.'
-];
-
-type AssetData =
-  | PortAsset
-  | RailwayAsset
-  | DataCenterAsset
-  | CableAsset
-  | EnergyAsset
-  | AgreementAsset;
-
-interface SelectedAsset {
-  type: string;
-  data: AssetData;
 }
 
-function extractFirstCoordinate(coordinates: AssetData['coordinates']): [number, number] | null {
-  if (!Array.isArray(coordinates) || coordinates.length === 0) return null;
-  if (typeof coordinates[0] === 'number' && typeof coordinates[1] === 'number') {
-    return [coordinates[0], coordinates[1]];
+const ASSET_BY_ID = new Map<string, CorridorAsset>(
+  ALL_CORRIDOR_ASSETS.map((a) => [a.id, a])
+);
+
+const INTERACTIVE_LAYER_IDS = [
+  'ports-symbol',
+  'rail-hubs-symbol',
+  'chokepoints-symbol',
+  'incidents-symbol',
+  'energy-hubs-symbol',
+  'datacenters-symbol',
+  'security-anchors-symbol',
+  'rail-built-line',
+  'rail-construction-line',
+  'rail-not-built-line',
+  'maritime-core-line',
+  'maritime-bypass-line',
+  'maritime-suez-line',
+  'cables-active-line',
+  'cables-proposed-line',
+  'pipelines-op-line',
+  'pipelines-planned-line',
+  'hvdc-commissioning-line',
+  'hvdc-planned-line',
+  'security-zones-fill',
+];
+
+function suppressBasemapClutter(map: maplibregl.Map) {
+  const style = map.getStyle();
+  if (!style?.layers) return;
+
+  const clutterPatterns = [
+    /road/i,
+    /street/i,
+    /highway/i,
+    /tunnel/i,
+    /bridge/i,
+    /rail/i,
+    /poi/i,
+    /building/i,
+    /aeroway/i,
+    /ferry/i,
+    /place_town/i,
+    /place_village/i,
+    /place_suburb/i,
+    /place_hamlet/i,
+    /place_city/i,
+    /park/i,
+    /housenumber/i,
+  ];
+
+  for (const layer of style.layers) {
+    if (clutterPatterns.some((rx) => rx.test(layer.id))) {
+      try {
+        map.setLayoutProperty(layer.id, 'visibility', 'none');
+      } catch {
+        // Ignore layers that cannot be toggled
+      }
+    }
   }
-  const first = coordinates[0];
-  if (Array.isArray(first)) {
-    return extractFirstCoordinate(first as AssetData['coordinates']);
+}
+
+function detectLabelFont(map: maplibregl.Map): string[] {
+  const style = map.getStyle();
+  if (style?.layers) {
+    for (const layer of style.layers) {
+      if (layer.type === 'symbol' && layer.layout && 'text-font' in layer.layout) {
+        const tf = layer.layout['text-font'];
+        if (Array.isArray(tf) && tf.length > 0 && typeof tf[0] === 'string') {
+          return tf as string[];
+        }
+      }
+    }
   }
-  return null;
+  return ['Open Sans Regular'];
+}
+
+function getHoverSummary(asset: CorridorAsset): string {
+  switch (asset.kind) {
+    case 'port':
+      return `${asset.country} · ${asset.maxAnnualCapacity}`;
+    case 'maritime-leg':
+      return asset.status;
+    case 'rail-hub':
+      return `${asset.hubType} · ${asset.country}`;
+    case 'railway':
+      return asset.statusLabel;
+    case 'subsea-cable':
+      return `${asset.designCapacity} · ${asset.supplier}`;
+    case 'data-center':
+      return `${asset.operationalItLoadMW} → ${asset.outlook2030MW} (2030)`;
+    case 'cloud-incident':
+      return `${asset.date} · ${asset.location}`;
+    case 'energy-hub':
+      return `${asset.region} · ${asset.renewableInfrastructure}`;
+    case 'pipeline':
+      return `${asset.fuelType} · ${asset.operational ? 'Operational' : 'Planned / Proposed'}`;
+    case 'hvdc':
+      return `${asset.capacityMW} · ${asset.route}`;
+    case 'chokepoint':
+      return 'Critical Strategic Bottleneck';
+    case 'security-mechanism':
+      return asset.participants;
+  }
+}
+
+function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 export default function ImecMap() {
   const mapContainerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<mapboxgl.Map | null>(null);
-  const markersRef = useRef<mapboxgl.Marker[]>([]);
-  const loadedStyleRef = useRef<'light' | 'dark'>('light');
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const popupRef = useRef<maplibregl.Popup | null>(null);
+  const loadedThemeRef = useRef<'light' | 'dark'>('light');
 
-  // ── Layer Visibility States ──────────────────────────────
-  const [activeLayers, setActiveLayers] = useState<Record<string, boolean>>({
+  const [mapTheme, setMapTheme] = useState<'light' | 'dark'>('light');
+  const [mapReady, setMapReady] = useState(false);
+  const [selectedAsset, setSelectedAsset] = useState<CorridorAsset | null>(null);
+  const [hoveredAsset, setHoveredAsset] = useState<CorridorAsset | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [hudExpanded, setHudExpanded] = useState(true);
+  const [legendExpanded, setLegendExpanded] = useState(true);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+
+  // Default: Pillar 1 (Transport & Logistics) + Chokepoints enabled for instant editorial clarity
+  const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
+    maritime: true,
     ports: true,
     railways: true,
-    datacenters: false,
     cables: false,
-    energy: false,
-    ftas: false,
-    defense: false
+    datacenters: false,
+    incidents: false,
+    energyHubs: false,
+    pipelines: false,
+    hvdc: false,
+    chokepoints: true,
+    securityZones: false,
   });
 
-  const [mapStyle, setMapStyle] = useState<'dark' | 'light'>('light');
-  const [selectedAsset, setSelectedAsset] = useState<SelectedAsset | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [tickerIndex, setTickerIndex] = useState(0);
-  const [mapLoaded, setMapLoaded] = useState(false);
-  const [zoomLevel, setZoomLevel] = useState(3.0);
+  const isDark = mapTheme === 'dark';
 
-  // ── Toggle Layer Handler ──────────────────────────────────
-  const toggleLayer = (layer: string) => {
-    setActiveLayers(prev => ({ ...prev, [layer]: !prev[layer] }));
-  };
+  const getViewportPadding = useCallback(
+    (drawerOpen: boolean) => {
+      if (typeof window === 'undefined') {
+        return { top: 72, bottom: 72, left: 330, right: drawerOpen ? 400 : 48 };
+      }
+      if (window.innerWidth < 768) {
+        return {
+          top: 72,
+          bottom: drawerOpen ? Math.round(window.innerHeight * 0.56) : 84,
+          left: 20,
+          right: 20,
+        };
+      }
+      return {
+        top: 72,
+        bottom: 72,
+        left: hudExpanded ? 336 : 48,
+        right: drawerOpen ? 404 : 48,
+      };
+    },
+    [hudExpanded]
+  );
 
-  // ── Simulated News Ticker Loop ────────────────────────────
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTickerIndex(prev => (prev + 1) % NEWS_BULLETINS.length);
-    }, 7000);
-    return () => clearInterval(timer);
+  const focusAsset = useCallback(
+    (asset: CorridorAsset) => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      const target = getAssetFocusTarget(asset);
+      const padding = getViewportPadding(true);
+
+      if (target.bounds) {
+        map.fitBounds(target.bounds, {
+          padding,
+          maxZoom: 6.4,
+          duration: 850,
+        });
+      } else {
+        map.flyTo({
+          center: target.center,
+          zoom: target.zoom,
+          padding,
+          duration: 850,
+          essential: true,
+        });
+      }
+    },
+    [getViewportPadding]
+  );
+
+  const resetCorridorView = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    setSelectedAsset(null);
+    map.fitBounds(CORRIDOR_BOUNDS, {
+      padding: getViewportPadding(false),
+      duration: 800,
+    });
+  }, [getViewportPadding]);
+
+  const handleSelectAsset = useCallback(
+    (asset: CorridorAsset, ensureVisible = false) => {
+      if (ensureVisible) {
+        const key = assetKindToLayerKey(asset.kind);
+        setLayers((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+      }
+      setSelectedAsset(asset);
+      setMobileSheetOpen(false);
+      setMobileSearchOpen(false);
+      setSearchFocused(false);
+      focusAsset(asset);
+    },
+    [focusAsset]
+  );
+
+  const toggleLayer = useCallback((key: LayerKey) => {
+    setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  // ── Setup Sources & Layers (Mapbox) ───────────────────────
-  const addMapLayersAndSources = useCallback(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    // Remove existing sources/layers if reloading style
-    const cleanupLayers = [
-      'railways-built-layer', 'railways-proposed-layer', 'cables-layer', 'datacenters-layer',
-      'pipelines-layer', 'hvdc-layer', 'ftas-layer', 'defense-layer'
-    ];
-    cleanupLayers.forEach(id => {
-      if (map.getLayer(id)) map.removeLayer(id);
+  const togglePillar = useCallback((keys: LayerKey[]) => {
+    setLayers((prev) => {
+      const anyOn = keys.some((k) => prev[k]);
+      const next = { ...prev };
+      keys.forEach((k) => {
+        next[k] = !anyOn;
+      });
+      return next;
     });
+  }, []);
 
-    const cleanupSources = [
-      'railways', 'subsea-cables', 'data-centers', 'energy-pipelines',
-      'electricity-hvdc', 'ftas-source', 'defense-source'
-    ];
-    cleanupSources.forEach(id => {
-      if (map.getSource(id)) map.removeSource(id);
-    });
+  // Build all GeoJSON layers onto MapLibre on load / theme switch
+  const layersStateRef = useRef(layers);
+  const handleSelectRef = useRef(handleSelectAsset);
+  useEffect(() => {
+    layersStateRef.current = layers;
+    handleSelectRef.current = handleSelectAsset;
+  }, [layers, handleSelectAsset]);
 
-    // 1. Railways GeoJSON Source
-    map.addSource('railways', {
+  const mountCorridorLayers = useCallback((map: maplibregl.Map, dark: boolean) => {
+    suppressBasemapClutter(map);
+    registerCorridorIcons(map, dark);
+
+    const fontStack = detectLabelFont(map);
+    const curLayers = layersStateRef.current;
+    const vis = (k: LayerKey) => (curLayers[k] ? 'visible' : 'none');
+
+    const textColor = dark ? '#e2e8f0' : '#0f172a';
+    const textHalo = dark ? 'rgba(2, 6, 23, 0.9)' : 'rgba(255, 255, 255, 0.94)';
+    const casingColor = dark ? 'rgba(2, 6, 23, 0.72)' : 'rgba(255, 255, 255, 0.88)';
+
+    // ── GeoJSON Sources ──
+    map.addSource('src-maritime', { type: 'geojson', data: buildMaritimeGeoJson() });
+    map.addSource('src-ports', { type: 'geojson', data: buildPortsGeoJson() });
+    map.addSource('src-rail-hubs', { type: 'geojson', data: buildRailHubsGeoJson() });
+    map.addSource('src-railways', { type: 'geojson', data: buildRailwaysGeoJson() });
+    map.addSource('src-cables', { type: 'geojson', data: buildCablesGeoJson() });
+    map.addSource('src-datacenters', { type: 'geojson', data: buildDataCentersGeoJson() });
+    map.addSource('src-incidents', { type: 'geojson', data: buildCloudIncidentsGeoJson() });
+    map.addSource('src-energy-hubs', { type: 'geojson', data: buildEnergyHubsGeoJson() });
+    map.addSource('src-pipelines', { type: 'geojson', data: buildPipelinesGeoJson() });
+    map.addSource('src-hvdc', { type: 'geojson', data: buildHvdcGeoJson() });
+    map.addSource('src-chokepoints', { type: 'geojson', data: buildChokepointsGeoJson() });
+    map.addSource('src-security-zones', { type: 'geojson', data: buildSecurityZonesGeoJson() });
+    map.addSource('src-security-anchors', { type: 'geojson', data: buildSecurityAnchorsGeoJson() });
+    map.addSource('src-highlight', {
       type: 'geojson',
-      data: {
-        type: 'FeatureCollection',
-        features: RAILWAYS_DATABASE.map(rail => ({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: rail.coordinates },
-          properties: { id: rail.id, name: rail.name, status: rail.status }
-        }))
-      }
+      data: { type: 'FeatureCollection', features: [] },
     });
 
-    // 2. Cables GeoJSON Source
-    map.addSource('subsea-cables', {
-      type: 'geojson',
-      data: {
-        type: 'FeatureCollection',
-        features: CABLES_DATABASE.map(cable => ({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: cable.coordinates },
-          properties: { id: cable.id, name: cable.name, status: cable.status, owners: cable.owners }
-        }))
-      }
-    });
-
-    // 3. Data Centers GeoJSON Source
-    map.addSource('data-centers', {
-      type: 'geojson',
-      data: {
-        type: 'FeatureCollection',
-        features: DATA_CENTERS_DATABASE.map(dc => ({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: dc.coordinates },
-          properties: { id: dc.id, name: dc.name, operator: dc.operator }
-        }))
-      }
-    });
-
-    // 4. Energy Pipelines GeoJSON Source
-    map.addSource('energy-pipelines', {
-      type: 'geojson',
-      data: {
-        type: 'FeatureCollection',
-        features: ENERGY_DATABASE.filter(e => e.type === 'Pipeline').map(pipe => ({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: pipe.coordinates },
-          properties: { id: pipe.id, name: pipe.name, status: pipe.status }
-        }))
-      }
-    });
-
-    // 5. Electricity HVDC GeoJSON Source
-    map.addSource('electricity-hvdc', {
-      type: 'geojson',
-      data: {
-        type: 'FeatureCollection',
-        features: ENERGY_DATABASE.filter(e => e.type === 'HVDC Interconnector').map(hvdc => ({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: hvdc.coordinates },
-          properties: { id: hvdc.id, name: hvdc.name, status: hvdc.status }
-        }))
-      }
-    });
-
-    // 6. FTAs GeoJSON Polygons Source
-    map.addSource('ftas-source', {
-      type: 'geojson',
-      data: {
-        type: 'FeatureCollection',
-        features: AGREEMENTS_DATABASE.filter(a => a.type === 'FTA').map(fta => ({
-          type: 'Feature',
-          geometry: { type: 'MultiPolygon', coordinates: fta.coordinates },
-          properties: { id: fta.id, name: fta.name }
-        }))
-      }
-    });
-
-    // 7. Defense GeoJSON Polygons Source
-    map.addSource('defense-source', {
-      type: 'geojson',
-      data: {
-        type: 'FeatureCollection',
-        features: AGREEMENTS_DATABASE.filter(a => a.type === 'Defense').map(def => ({
-          type: 'Feature',
-          geometry: { type: 'MultiPolygon', coordinates: def.coordinates },
-          properties: { id: def.id, name: def.name }
-        }))
-      }
-    });
-
-    // ── Render Layers (Muted Academic Colors) ──
-
-    // FTAs shaded background (Soft Green Wash)
+    // ── Pillar 4: Security Zones (lowest z-order fills) ──
     map.addLayer({
-      id: 'ftas-layer',
+      id: 'security-zones-fill',
       type: 'fill',
-      source: 'ftas-source',
-      layout: { visibility: activeLayers.ftas ? 'visible' : 'none' },
-      paint: { 'fill-color': '#16a34a', 'fill-opacity': 0.06, 'fill-outline-color': '#15803d' }
+      source: 'src-security-zones',
+      layout: { visibility: vis('securityZones') },
+      paint: {
+        'fill-color': dark ? '#6366f1' : '#4f46e5',
+        'fill-opacity': dark ? 0.14 : 0.08,
+      },
     });
-
-    // Defense shaded background (Soft Dust-Red Wash)
     map.addLayer({
-      id: 'defense-layer',
-      type: 'fill',
-      source: 'defense-source',
-      layout: { visibility: activeLayers.defense ? 'visible' : 'none' },
-      paint: { 'fill-color': '#b91c1c', 'fill-opacity': 0.06, 'fill-outline-color': '#991b1b' }
-    });
-
-    // Railways Built (Slate Solid Line - Separated to avoid Mapbox dash expression crash)
-    map.addLayer({
-      id: 'railways-built-layer',
+      id: 'security-zones-outline',
       type: 'line',
-      source: 'railways',
-      filter: ['==', ['get', 'status'], 'Built'],
+      source: 'src-security-zones',
+      layout: { visibility: vis('securityZones') },
+      paint: {
+        'line-color': dark ? '#818cf8' : '#4f46e5',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1, 7, 2],
+        'line-dasharray': [4, 3],
+        'line-opacity': 0.55,
+      },
+    });
+
+    // ── Pillar 1: Maritime Shipping Lanes ──
+    map.addLayer({
+      id: 'maritime-suez-line',
+      type: 'line',
+      source: 'src-maritime',
+      filter: ['==', ['get', 'segmentType'], 'suez-benchmark'],
       layout: {
-        visibility: activeLayers.railways ? 'visible' : 'none',
+        visibility: vis('maritime'),
         'line-cap': 'round',
-        'line-join': 'round'
+        'line-join': 'round',
       },
       paint: {
-        'line-color': '#475569',
-        'line-width': 2.5
-      }
+        'line-color': dark ? '#64748b' : '#94a3b8',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.1, 7, 2.2],
+        'line-dasharray': [1.5, 3],
+        'line-opacity': dark ? 0.55 : 0.65,
+      },
+    });
+    map.addLayer({
+      id: 'maritime-core-casing',
+      type: 'line',
+      source: 'src-maritime',
+      filter: ['in', ['get', 'segmentType'], ['literal', ['core-east', 'core-west']]],
+      layout: {
+        visibility: vis('maritime'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': casingColor,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 3.6, 6, 5.8, 9, 7.2],
+        'line-opacity': 0.75,
+      },
+    });
+    map.addLayer({
+      id: 'maritime-core-line',
+      type: 'line',
+      source: 'src-maritime',
+      filter: ['in', ['get', 'segmentType'], ['literal', ['core-east', 'core-west']]],
+      layout: {
+        visibility: vis('maritime'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': dark ? '#38bdf8' : '#1d4e89',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.8, 6, 3.0, 9, 4.0],
+        'line-dasharray': [4.5, 2.5],
+        'line-opacity': 0.92,
+      },
+    });
+    map.addLayer({
+      id: 'maritime-bypass-line',
+      type: 'line',
+      source: 'src-maritime',
+      filter: ['==', ['get', 'segmentType'], 'hormuz-bypass'],
+      layout: {
+        visibility: vis('maritime'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': '#0d9488',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.4, 6, 2.5, 9, 3.4],
+        'line-dasharray': [3, 2.5],
+        'line-opacity': 0.85,
+      },
     });
 
-    // Railways Proposed (Muted Crimson Dashed Line)
+    // ── Pillar 2: Subsea Cables ──
     map.addLayer({
-      id: 'railways-proposed-layer',
+      id: 'cables-casing',
       type: 'line',
-      source: 'railways',
+      source: 'src-cables',
+      layout: {
+        visibility: vis('cables'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': casingColor,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 3.0, 7, 5.0],
+        'line-opacity': 0.55,
+      },
+    });
+    map.addLayer({
+      id: 'cables-active-line',
+      type: 'line',
+      source: 'src-cables',
+      filter: ['!=', ['get', 'status'], 'Proposed'],
+      layout: {
+        visibility: vis('cables'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': dark ? '#22d3ee' : '#0284c7',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.5, 6, 2.5, 9, 3.4],
+        'line-opacity': 0.85,
+      },
+    });
+    map.addLayer({
+      id: 'cables-proposed-line',
+      type: 'line',
+      source: 'src-cables',
       filter: ['==', ['get', 'status'], 'Proposed'],
       layout: {
-        visibility: activeLayers.railways ? 'visible' : 'none',
+        visibility: vis('cables'),
         'line-cap': 'round',
-        'line-join': 'round'
+        'line-join': 'round',
       },
       paint: {
-        'line-color': '#b91c1c',
-        'line-width': 1.5,
-        'line-dasharray': [4, 3]
-      }
-    });
-
-    // Cables (Muted Deep Blue)
-    map.addLayer({
-      id: 'cables-layer',
-      type: 'line',
-      source: 'subsea-cables',
-      layout: {
-        visibility: activeLayers.cables ? 'visible' : 'none',
-        'line-cap': 'round',
-        'line-join': 'round'
+        'line-color': dark ? '#67e8f9' : '#0369a1',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.3, 6, 2.2, 9, 3.0],
+        'line-dasharray': [2.5, 2.5],
+        'line-opacity': 0.82,
       },
-      paint: { 'line-color': '#0284c7', 'line-width': 2, 'line-opacity': 0.75 }
     });
 
-    // Data Centers (Muted Sage Teal Node)
+    // ── Pillar 3: Energy Pipelines & HVDC Interconnectors ──
     map.addLayer({
-      id: 'datacenters-layer',
+      id: 'pipelines-op-line',
+      type: 'line',
+      source: 'src-pipelines',
+      filter: ['==', ['get', 'operational'], true],
+      layout: {
+        visibility: vis('pipelines'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': dark ? '#fb923c' : '#c2410c',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 2.2, 6, 3.6, 9, 4.6],
+        'line-opacity': 0.92,
+      },
+    });
+    map.addLayer({
+      id: 'pipelines-planned-line',
+      type: 'line',
+      source: 'src-pipelines',
+      filter: ['==', ['get', 'operational'], false],
+      layout: {
+        visibility: vis('pipelines'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': dark ? '#fdba74' : '#ea580c',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.5, 6, 2.6, 9, 3.5],
+        'line-dasharray': [4, 2.5],
+        'line-opacity': 0.82,
+      },
+    });
+    map.addLayer({
+      id: 'hvdc-commissioning-line',
+      type: 'line',
+      source: 'src-hvdc',
+      filter: ['==', ['get', 'maturity'], 'commissioning'],
+      layout: {
+        visibility: vis('hvdc'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': dark ? '#34d399' : '#059669',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 2.2, 6, 3.6, 9, 4.6],
+        'line-opacity': 0.95,
+      },
+    });
+    map.addLayer({
+      id: 'hvdc-planned-line',
+      type: 'line',
+      source: 'src-hvdc',
+      filter: ['!=', ['get', 'maturity'], 'commissioning'],
+      layout: {
+        visibility: vis('hvdc'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': dark ? '#6ee7b7' : '#10b981',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.5, 6, 2.6, 9, 3.4],
+        'line-dasharray': [3, 2],
+        'line-opacity': 0.85,
+      },
+    });
+
+    // ── Pillar 1: Overland Railways (Built / Under Construction / Missing Gaps) ──
+    map.addLayer({
+      id: 'rail-casing',
+      type: 'line',
+      source: 'src-railways',
+      layout: {
+        visibility: vis('railways'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': casingColor,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 4.2, 6, 6.4, 9, 8.0],
+        'line-opacity': 0.85,
+      },
+    });
+    map.addLayer({
+      id: 'rail-built-line',
+      type: 'line',
+      source: 'src-railways',
+      filter: ['==', ['get', 'operationalStatus'], 'built'],
+      layout: {
+        visibility: vis('railways'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': dark ? '#f8fafc' : '#1e293b',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 2.3, 6, 3.8, 9, 4.8],
+      },
+    });
+    map.addLayer({
+      id: 'rail-construction-line',
+      type: 'line',
+      source: 'src-railways',
+      filter: ['==', ['get', 'operationalStatus'], 'under-construction'],
+      layout: {
+        visibility: vis('railways'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': '#d97706',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 2.2, 6, 3.6, 9, 4.6],
+        'line-dasharray': [4, 2],
+      },
+    });
+    map.addLayer({
+      id: 'rail-not-built-line',
+      type: 'line',
+      source: 'src-railways',
+      filter: ['==', ['get', 'operationalStatus'], 'not-built'],
+      layout: {
+        visibility: vis('railways'),
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': dark ? '#fb7185' : '#be123c',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 1.9, 6, 3.2, 9, 4.2],
+        'line-dasharray': [2.2, 2.2],
+      },
+    });
+
+    // ── Hover / Selection Highlight Layers ──
+    map.addLayer({
+      id: 'highlight-line',
+      type: 'line',
+      source: 'src-highlight',
+      filter: ['==', ['geometry-type'], 'LineString'],
+      paint: {
+        'line-color': dark ? '#facc15' : '#0ea5e9',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2.5, 6.5, 8, 10],
+        'line-opacity': 0.42,
+      },
+    });
+    map.addLayer({
+      id: 'highlight-point',
       type: 'circle',
-      source: 'data-centers',
-      layout: { visibility: activeLayers.datacenters ? 'visible' : 'none' },
+      source: 'src-highlight',
+      filter: ['==', ['geometry-type'], 'Point'],
       paint: {
-        'circle-radius': 5.5,
-        'circle-color': '#0f766e',
-        'circle-stroke-width': 1,
-        'circle-stroke-color': '#ffffff'
-      }
-    });
-
-    // Pipelines (Terracotta/Clay Orange Dashed)
-    map.addLayer({
-      id: 'pipelines-layer',
-      type: 'line',
-      source: 'energy-pipelines',
-      layout: {
-        visibility: activeLayers.energy ? 'visible' : 'none',
-        'line-cap': 'round',
-        'line-join': 'round'
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2.5, 13, 8, 18],
+        'circle-color': dark ? 'rgba(56, 189, 248, 0.22)' : 'rgba(14, 165, 233, 0.18)',
+        'circle-stroke-width': 2.2,
+        'circle-stroke-color': dark ? '#38bdf8' : '#0284c7',
       },
-      paint: { 'line-color': '#b45309', 'line-width': 2, 'line-dasharray': [4, 3] }
     });
 
-    // HVDC grids (Solid Green Line)
+    // ── Point Symbol Layers (Collision-Aware + Zoom-Dependent Labels) ──
+
+    // 1. Maritime Ports (tiered zoom visibility & collision rules)
     map.addLayer({
-      id: 'hvdc-layer',
-      type: 'line',
-      source: 'electricity-hvdc',
+      id: 'ports-symbol',
+      type: 'symbol',
+      source: 'src-ports',
       layout: {
-        visibility: activeLayers.energy ? 'visible' : 'none',
-        'line-cap': 'round',
-        'line-join': 'round'
+        visibility: vis('ports'),
+        'icon-image': ['get', 'icon'],
+        'icon-size': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          2.5,
+          ['case', ['==', ['get', 'tier'], 1], 0.78, ['==', ['get', 'tier'], 2], 0.62, 0.5],
+          6,
+          ['case', ['==', ['get', 'tier'], 1], 1.05, 0.88],
+        ],
+        'icon-allow-overlap': ['step', ['zoom'], false, 5.2, true],
+        'icon-ignore-placement': false,
+        'symbol-sort-key': ['get', 'tier'],
+        'text-field': [
+          'step',
+          ['zoom'],
+          ['case', ['==', ['get', 'tier'], 1], ['get', 'shortLabel'], ''],
+          4.1,
+          ['case', ['<=', ['get', 'tier'], 2], ['get', 'shortLabel'], ''],
+          5.4,
+          ['get', 'shortLabel'],
+        ],
+        'text-font': fontStack,
+        'text-size': ['interpolate', ['linear'], ['zoom'], 2.8, 10, 6, 11.5],
+        'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
+        'text-radial-offset': 0.95,
+        'text-optional': true,
+        'text-allow-overlap': false,
       },
-      paint: { 'line-color': '#16a34a', 'line-width': 2.5 }
+      paint: {
+        'text-color': textColor,
+        'text-halo-color': textHalo,
+        'text-halo-width': 1.8,
+      },
     });
 
-    // ── Interaction Listeners ──
-    const popup = new mapboxgl.Popup({ closeButton: false, closeOnClick: false });
-
-    const hoverLayers = [
-      { id: 'railways-built-layer', db: RAILWAYS_DATABASE, title: 'Railway Segment' },
-      { id: 'railways-proposed-layer', db: RAILWAYS_DATABASE, title: 'Railway Segment' },
-      { id: 'cables-layer', db: CABLES_DATABASE, title: 'Subsea Fiber Cable' },
-      { id: 'datacenters-layer', db: DATA_CENTERS_DATABASE, title: 'Sovereign DC Ecosystem' },
-      { id: 'pipelines-layer', db: ENERGY_DATABASE, title: 'Energy Pipeline' },
-      { id: 'hvdc-layer', db: ENERGY_DATABASE, title: 'HVDC Grid Line' },
-      { id: 'ftas-layer', db: AGREEMENTS_DATABASE, title: 'Trade Agreement Area' },
-      { id: 'defense-layer', db: AGREEMENTS_DATABASE, title: 'Defense Shield Canopy' }
-    ];
-
-    hoverLayers.forEach(({ id, db, title }) => {
-      map.on('mouseenter', id, (e) => {
-        map.getCanvas().style.cursor = 'pointer';
-        const features = map.queryRenderedFeatures(e.point, { layers: [id] });
-        if (!features.length) return;
-        
-        const featureId = features[0].properties?.id;
-        const record = db.find(x => x.id === featureId);
-        if (!record) return;
-
-        popup
-          .setLngLat(e.lngLat)
-          .setHTML(`
-            <div class="font-mono text-[8px] text-slate-500 font-bold uppercase tracking-wider mb-0.5">${title}</div>
-            <div class="font-sans font-bold text-xs text-slate-900 mb-0.5">${record.name}</div>
-            <div class="font-mono text-[8px] text-slate-500">${'status' in record ? record.status : 'Active'}</div>
-          `)
-          .addTo(map);
-      });
-
-      map.on('mouseleave', id, () => {
-        map.getCanvas().style.cursor = '';
-        popup.remove();
-      });
-
-      map.on('click', id, (e) => {
-        const features = map.queryRenderedFeatures(e.point, { layers: [id] });
-        if (!features.length) return;
-        const featureId = features[0].properties?.id;
-        const record = db.find(x => x.id === featureId);
-        if (record) {
-          const typeMap: Record<string, string> = {
-            'railways-built-layer': 'railway',
-            'railways-proposed-layer': 'railway',
-            'cables-layer': 'cable',
-            'datacenters-layer': 'datacenter',
-            'pipelines-layer': 'energy',
-            'hvdc-layer': 'energy',
-            'ftas-layer': 'fta',
-            'defense-layer': 'defense'
-          };
-          setSelectedAsset({ type: typeMap[id], data: record });
-        }
-      });
+    // 2. Rail Hubs & Border Gaps
+    map.addLayer({
+      id: 'rail-hubs-symbol',
+      type: 'symbol',
+      source: 'src-rail-hubs',
+      minzoom: 3.4,
+      layout: {
+        visibility: vis('railways'),
+        'icon-image': ['get', 'icon'],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 3.4, 0.65, 7, 0.95],
+        'icon-allow-overlap': false,
+        'text-field': ['step', ['zoom'], '', 4.4, ['get', 'shortLabel']],
+        'text-font': fontStack,
+        'text-size': 9.5,
+        'text-variable-anchor': ['bottom', 'top', 'right', 'left'],
+        'text-radial-offset': 0.9,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': dark ? '#cbd5e1' : '#334155',
+        'text-halo-color': textHalo,
+        'text-halo-width': 1.6,
+      },
     });
 
-  }, [activeLayers]);
-
-  // ── Sync Custom Port Markers ──
-  const updatePortMarkers = useCallback(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    markersRef.current.forEach(m => m.remove());
-    markersRef.current = [];
-
-    if (!activeLayers.ports) return;
-
-    PORTS_DATABASE.forEach(port => {
-      // Zoom-based density controls
-      const isVisible = 
-        zoomLevel >= 6 ||
-        (zoomLevel >= 4 && port.teu >= 1.5) ||
-        (zoomLevel < 4 && port.teu >= 3.5);
-
-      if (!isVisible) return;
-
-      const el = document.createElement('div');
-      el.className = 'relative flex items-center justify-center cursor-pointer group';
-
-      const ringColor = 
-        port.status === 'Active' ? 'border-slate-700 bg-slate-700/5' :
-        port.status === 'Under Expansion' ? 'border-amber-700 bg-amber-700/5' :
-        'border-gray-400 bg-gray-400/5';
-
-      const dotColor = 
-        port.status === 'Active' ? 'bg-slate-700' :
-        port.status === 'Under Expansion' ? 'bg-amber-700' :
-        'bg-gray-400';
-
-      const markerSize = Math.max(10, Math.min(20, Math.sqrt(port.teu) * 4));
-      const innerDotSize = Math.max(3, markerSize / 2.5);
-
-      const isSelected = selectedAsset?.type === 'port' && selectedAsset.data.id === port.id;
-
-      el.innerHTML = `
-        <div class="absolute w-[200%] h-[200%] border rounded-full ${ringColor} ${isSelected ? 'scale-110 border-slate-900 border-2' : 'opacity-40'} transition-all"></div>
-        <div class="relative rounded-full ${dotColor} flex items-center justify-center transition-all ${isSelected ? 'scale-110' : 'group-hover:scale-105'}" style="width: ${markerSize}px; height: ${markerSize}px;">
-          <div class="rounded-full bg-white" style="width: ${innerDotSize}px; height: ${innerDotSize}px;"></div>
-        </div>
-        <div class="absolute top-[120%] bg-white text-slate-800 border border-slate-200 px-1.5 py-0.5 font-mono text-[8px] font-bold tracking-wider uppercase pointer-events-none opacity-0 group-hover:opacity-100 shadow-sm transition-opacity whitespace-nowrap z-50">
-          ${port.name}
-        </div>
-      `;
-
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        setSelectedAsset({ type: 'port', data: port });
-        map.flyTo({ center: port.coordinates, zoom: 6.5, speed: 1.0 });
-      });
-
-      const marker = new mapboxgl.Marker({ element: el })
-        .setLngLat(port.coordinates)
-        .addTo(map);
-
-      markersRef.current.push(marker);
+    // 3. Data Centre Ecosystems (Table 5)
+    map.addLayer({
+      id: 'datacenters-symbol',
+      type: 'symbol',
+      source: 'src-datacenters',
+      layout: {
+        visibility: vis('datacenters'),
+        'icon-image': 'icon-dc',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.72, 6, 0.98],
+        'icon-allow-overlap': true,
+        'text-field': ['step', ['zoom'], ['get', 'shortLabel'], 2.5, ['get', 'shortLabel']],
+        'text-font': fontStack,
+        'text-size': ['interpolate', ['linear'], ['zoom'], 2.8, 9.5, 6, 11],
+        'text-variable-anchor': ['top', 'bottom', 'right', 'left'],
+        'text-radial-offset': 1.0,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': dark ? '#7dd3fc' : '#0369a1',
+        'text-halo-color': textHalo,
+        'text-halo-width': 1.8,
+      },
     });
-  }, [activeLayers.ports, zoomLevel, selectedAsset]);
 
-  const addMapLayersRef = useRef(addMapLayersAndSources);
-  const updatePortMarkersRef = useRef(updatePortMarkers);
+    // 4. 2026 GCC Cloud Incidents (Table 7)
+    map.addLayer({
+      id: 'incidents-symbol',
+      type: 'symbol',
+      source: 'src-incidents',
+      layout: {
+        visibility: vis('incidents'),
+        'icon-image': 'icon-incident',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.78, 6, 1.05],
+        'icon-allow-overlap': true,
+        'text-field': ['step', ['zoom'], '', 4.3, ['get', 'shortLabel']],
+        'text-font': fontStack,
+        'text-size': 9.5,
+        'text-variable-anchor': ['top', 'right', 'left', 'bottom'],
+        'text-radial-offset': 1.05,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': dark ? '#fca5a5' : '#b91c1c',
+        'text-halo-color': textHalo,
+        'text-halo-width': 1.8,
+      },
+    });
+
+    // 5. Energy & Hydrogen Export Hubs (Table 8A)
+    map.addLayer({
+      id: 'energy-hubs-symbol',
+      type: 'symbol',
+      source: 'src-energy-hubs',
+      layout: {
+        visibility: vis('energyHubs'),
+        'icon-image': 'icon-energy-hub',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.78, 6, 1.02],
+        'icon-allow-overlap': true,
+        'text-field': ['get', 'shortLabel'],
+        'text-font': fontStack,
+        'text-size': 10,
+        'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
+        'text-radial-offset': 1.05,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': dark ? '#6ee7b7' : '#047857',
+        'text-halo-color': textHalo,
+        'text-halo-width': 1.8,
+      },
+    });
+
+    // 6. Security Mechanism Anchors (Table 10)
+    map.addLayer({
+      id: 'security-anchors-symbol',
+      type: 'symbol',
+      source: 'src-security-anchors',
+      layout: {
+        visibility: vis('securityZones'),
+        'icon-image': 'icon-security',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.72, 6, 0.96],
+        'icon-allow-overlap': false,
+        'text-field': ['step', ['zoom'], ['get', 'shortLabel'], 2.5, ['get', 'shortLabel']],
+        'text-font': fontStack,
+        'text-size': 9.5,
+        'text-variable-anchor': ['bottom', 'top', 'left', 'right'],
+        'text-radial-offset': 1.0,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': dark ? '#c7d2fe' : '#3730a3',
+        'text-halo-color': textHalo,
+        'text-halo-width': 1.8,
+      },
+    });
+
+    // 7. Strategic Chokepoints (always top-most alert symbol)
+    map.addLayer({
+      id: 'chokepoints-symbol',
+      type: 'symbol',
+      source: 'src-chokepoints',
+      layout: {
+        visibility: vis('chokepoints'),
+        'icon-image': 'icon-chokepoint',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.78, 6, 1.05],
+        'icon-allow-overlap': true,
+        'text-field': ['get', 'shortLabel'],
+        'text-font': fontStack,
+        'text-size': 10,
+        'text-variable-anchor': ['bottom', 'top', 'right', 'left'],
+        'text-radial-offset': 1.1,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': dark ? '#fca5a5' : '#991b1b',
+        'text-halo-color': textHalo,
+        'text-halo-width': 2.0,
+      },
+    });
+  }, []);
+
+  const mountRef = useRef(mountCorridorLayers);
+  const paddingRef = useRef(getViewportPadding);
   useEffect(() => {
-    addMapLayersRef.current = addMapLayersAndSources;
-    updatePortMarkersRef.current = updatePortMarkers;
-  }, [addMapLayersAndSources, updatePortMarkers]);
+    mountRef.current = mountCorridorLayers;
+    paddingRef.current = getViewportPadding;
+  }, [mountCorridorLayers, getViewportPadding]);
 
-  // ── Effect: Initialize Mapbox ──
+  // Initialize MapLibre once
   useEffect(() => {
     if (mapRef.current || !mapContainerRef.current) return;
 
-    const initialStyle = loadedStyleRef.current;
-    const styleUrl = initialStyle === 'dark'
-      ? 'mapbox://styles/mapbox/dark-v11'
-      : 'mapbox://styles/mapbox/light-v11';
+    maplibregl.setWorkerUrl('/maplibre/maplibre-gl-worker.mjs');
 
-    const map = new mapboxgl.Map({
+    const map = new maplibregl.Map({
       container: mapContainerRef.current,
-      style: styleUrl,
-      center: [38.0, 31.0],
-      zoom: 3.0,
-      pitch: 0,
-      bearing: 0,
-      projection: { name: 'mercator' }
+      style: CARTO_POSITRON_STYLE,
+      center: [41.5, 29.5],
+      zoom: 3.1,
+      minZoom: 2.2,
+      maxZoom: 11,
+      maxBounds: MAX_BOUNDS,
+      attributionControl: { compact: true },
     });
 
+    map.addControl(
+      new maplibregl.NavigationControl({ showCompass: false }),
+      'bottom-right'
+    );
+
+    const popup = new maplibregl.Popup({
+      closeButton: false,
+      closeOnClick: false,
+      className: 'imec-hover-popup',
+      offset: 12,
+    });
+    popupRef.current = popup;
     mapRef.current = map;
+    loadedThemeRef.current = 'light';
 
-    map.on('load', () => {
-      setMapLoaded(true);
-      addMapLayersRef.current();
-      updatePortMarkersRef.current();
-    });
+    const onLoad = () => {
+      mountRef.current(map, loadedThemeRef.current === 'dark');
+      setMapReady(true);
+      map.fitBounds(CORRIDOR_BOUNDS, {
+        padding: paddingRef.current(false),
+        duration: 0,
+      });
+    };
 
-    map.on('zoom', () => {
-      setZoomLevel(map.getZoom());
-    });
+    map.on('load', onLoad);
+
+    // Unified pointer hover + click across all interactive corridor layers
+    const handleMouseMove = (e: maplibregl.MapMouseEvent) => {
+      const activeIds = INTERACTIVE_LAYER_IDS.filter((id) => {
+        if (!map.getLayer(id)) return false;
+        return map.getLayoutProperty(id, 'visibility') !== 'none';
+      });
+      if (activeIds.length === 0) return;
+
+      const features = map.queryRenderedFeatures(e.point, { layers: activeIds });
+      if (!features.length) {
+        map.getCanvas().style.cursor = '';
+        popup.remove();
+        setHoveredAsset(null);
+        return;
+      }
+
+      const id = features[0].properties?.id;
+      const asset = typeof id === 'string' ? ASSET_BY_ID.get(id) : undefined;
+      if (!asset) {
+        map.getCanvas().style.cursor = '';
+        popup.remove();
+        setHoveredAsset(null);
+        return;
+      }
+
+      map.getCanvas().style.cursor = 'pointer';
+      setHoveredAsset(asset);
+      popup
+        .setLngLat(e.lngLat)
+        .setHTML(`
+          <div style="font-family:var(--font-mono);font-size:8.5px;text-transform:uppercase;letter-spacing:0.14em;color:#94a3b8;margin-bottom:2px;">
+            ${escapeHtml(ASSET_KIND_LABELS[asset.kind])}
+          </div>
+          <div style="font-family:var(--font-sans);font-size:12px;font-weight:600;color:#f8fafc;line-height:1.3;">
+            ${escapeHtml(asset.name)}
+          </div>
+          <div style="font-family:var(--font-mono);font-size:9.5px;color:#cbd5e1;margin-top:3px;">
+            ${escapeHtml(getHoverSummary(asset))}
+          </div>
+        `)
+        .addTo(map);
+    };
+
+    const handleClick = (e: maplibregl.MapMouseEvent) => {
+      const activeIds = INTERACTIVE_LAYER_IDS.filter((id) => {
+        if (!map.getLayer(id)) return false;
+        return map.getLayoutProperty(id, 'visibility') !== 'none';
+      });
+      if (activeIds.length === 0) return;
+
+      const features = map.queryRenderedFeatures(e.point, { layers: activeIds });
+      if (!features.length) return;
+
+      const id = features[0].properties?.id;
+      const asset = typeof id === 'string' ? ASSET_BY_ID.get(id) : undefined;
+      if (asset) {
+        popup.remove();
+        handleSelectRef.current(asset, false);
+      }
+    };
+
+    map.on('mousemove', handleMouseMove);
+    map.on('click', handleClick);
 
     return () => {
-      markersRef.current.forEach(m => m.remove());
-      markersRef.current = [];
+      popup.remove();
       map.remove();
       mapRef.current = null;
+      popupRef.current = null;
     };
   }, []);
 
-  // 1. Handle Map Style Changes (Light <-> Dark)
+  // Switch between CARTO Positron (Light) & CARTO Dark Matter (Dark)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapLoaded) return;
+    if (!map || !mapReady) return;
+    if (loadedThemeRef.current === mapTheme) return;
 
-    if (loadedStyleRef.current !== mapStyle) {
-      loadedStyleRef.current = mapStyle;
-      const targetStyle = mapStyle === 'dark'
-        ? 'mapbox://styles/mapbox/dark-v11'
-        : 'mapbox://styles/mapbox/light-v11';
+    loadedThemeRef.current = mapTheme;
+    const styleUrl =
+      mapTheme === 'dark' ? CARTO_DARK_MATTER_STYLE : CARTO_POSITRON_STYLE;
+    map.setStyle(styleUrl);
+    map.once('style.load', () => {
+      mountRef.current(map, mapTheme === 'dark');
+    });
+  }, [mapTheme, mapReady]);
 
-      map.setStyle(targetStyle);
-      map.once('style.load', () => {
-        // Re-add sources and layers because style reload wipes them out
-        addMapLayersRef.current();
-        updatePortMarkersRef.current();
-      });
-    }
-  }, [mapStyle, mapLoaded]);
-
-  // 2. Handle Layer Visibilities via Instant setLayoutProperty Updates
+  // Sync layer visibility instantly
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapLoaded) return;
+    if (!map || !mapReady) return;
 
-    const layerVisibilities: Record<string, string[]> = {
-      railways: ['railways-built-layer', 'railways-proposed-layer'],
-      datacenters: ['datacenters-layer'],
-      cables: ['cables-layer'],
-      energy: ['pipelines-layer', 'hvdc-layer'],
-      ftas: ['ftas-layer'],
-      defense: ['defense-layer']
-    };
-
-    Object.entries(layerVisibilities).forEach(([key, layerIds]) => {
-      const isVisible = activeLayers[key] ? 'visible' : 'none';
-      layerIds.forEach(id => {
-        if (map.getLayer(id)) {
-          map.setLayoutProperty(id, 'visibility', isVisible);
+    (Object.keys(LAYER_MAP_IDS) as LayerKey[]).forEach((key) => {
+      const vis = layers[key] ? 'visible' : 'none';
+      LAYER_MAP_IDS[key].forEach((layerId) => {
+        if (map.getLayer(layerId)) {
+          map.setLayoutProperty(layerId, 'visibility', vis);
         }
       });
     });
-  }, [activeLayers, mapLoaded]);
+  }, [layers, mapReady]);
 
-  // 3. Sync zoom-based clusters and port toggling
+  // Sync hover / selection highlight halo
   useEffect(() => {
-    updatePortMarkers();
-  }, [zoomLevel, activeLayers.ports, selectedAsset, updatePortMarkers]);
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const src = map.getSource('src-highlight') as maplibregl.GeoJSONSource | undefined;
+    if (!src) return;
+    src.setData(buildHighlightGeoJson(hoveredAsset ?? selectedAsset));
+  }, [hoveredAsset, selectedAsset, mapReady]);
 
-  // ── Search Database Handler ───────────────────────────────
-  const searchResults = useMemo<SelectedAsset[]>(() => {
-    if (!searchQuery.trim()) return [];
-    const q = searchQuery.toLowerCase();
-    const ports: SelectedAsset[] = PORTS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'port', data: x }));
-    const rails: SelectedAsset[] = RAILWAYS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'railway', data: x }));
-    const dcs: SelectedAsset[] = DATA_CENTERS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'datacenter', data: x }));
-    const cables: SelectedAsset[] = CABLES_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'cable', data: x }));
-    const energy: SelectedAsset[] = ENERGY_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'energy', data: x }));
-    const agreements: SelectedAsset[] = AGREEMENTS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({
-      type: x.type === 'FTA' ? 'fta' : 'defense',
-      data: x
-    }));
-    
-    return [...ports, ...rails, ...dcs, ...cables, ...energy, ...agreements];
+  // Universal Search across all 12 asset categories
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return ALL_CORRIDOR_ASSETS.filter((asset) => {
+      if (asset.name.toLowerCase().includes(q)) return true;
+      if (ASSET_KIND_LABELS[asset.kind].toLowerCase().includes(q)) return true;
+      if ('country' in asset && asset.country.toLowerCase().includes(q)) return true;
+      if ('countrySection' in asset && asset.countrySection.toLowerCase().includes(q)) return true;
+      if ('region' in asset && asset.region.toLowerCase().includes(q)) return true;
+      if ('location' in asset && asset.location.toLowerCase().includes(q)) return true;
+      if ('participants' in asset && asset.participants.toLowerCase().includes(q)) return true;
+      return false;
+    }).slice(0, 12);
   }, [searchQuery]);
 
-  return (
-    <div className="w-full h-full relative flex text-slate-800 font-sans overflow-hidden bg-gray-50">
-      
-      {/* ── Left Sidebar (Light Academic Theme) ── */}
-      <div className="w-[260px] sm:w-[320px] md:w-[360px] shrink-0 h-full bg-white border-r border-slate-200 flex flex-col z-[400] select-none pointer-events-auto shadow-sm">
-        
-        {/* Academic Header */}
-        <div className="p-5 border-b border-slate-200 bg-slate-50">
-          <div className="flex items-center justify-between">
-            <span className="text-[9px] text-slate-500 font-mono tracking-[0.2em] uppercase font-bold flex items-center gap-1.5">
-              <Globe className="w-3 h-3 text-slate-400" />
-              IMEC Geopolitical radar
-            </span>
-            <button 
-              onClick={() => setMapStyle(prev => prev === 'dark' ? 'light' : 'dark')}
-              className="p-1 hover:bg-slate-200 rounded transition-all border border-slate-200 text-slate-500 hover:text-slate-900"
-              title="Toggle Map Style"
-            >
-              {mapStyle === 'dark' ? <Sun size={12} /> : <Moon size={12} />}
-            </button>
+  // Glassmorphic Theme Helpers
+  const glass = isDark
+    ? 'bg-slate-950/84 border-slate-800/90 text-slate-100'
+    : 'bg-white/86 border-slate-200/90 text-slate-900';
+  const muted = isDark ? 'text-slate-400' : 'text-slate-500';
+  const divider = isDark ? 'border-slate-800/80' : 'border-slate-200/80';
+
+  const pillarControls: {
+    id: string;
+    title: string;
+    icon: React.ReactNode;
+    accent: string;
+    items: { key: LayerKey; label: string; swatch: React.ReactNode }[];
+  }[] = [
+    {
+      id: 'transport',
+      title: '1 · Transport & Logistics',
+      icon: <Anchor className="w-3.5 h-3.5" />,
+      accent: isDark ? 'text-sky-300' : 'text-slate-800',
+      items: [
+        {
+          key: 'maritime',
+          label: 'Maritime Sea Lanes (East / West / Suez)',
+          swatch: <span className="w-4 border-t-2 border-dashed border-[#1d4e89]" />,
+        },
+        {
+          key: 'ports',
+          label: 'Ports (23 · Core, Oman Bypass, Levant)',
+          swatch: <span className="w-2.5 h-2.5 rounded-full bg-[#0f2942] border border-white" />,
+        },
+        {
+          key: 'railways',
+          label: 'Overland Rail & Cross-Border Gaps',
+          swatch: <span className="w-4 border-t-2 border-slate-800 dark:border-slate-200" />,
+        },
+      ],
+    },
+    {
+      id: 'digital',
+      title: '2 · Digital & Data Connectivity',
+      icon: <Cable className="w-3.5 h-3.5" />,
+      accent: isDark ? 'text-cyan-300' : 'text-sky-800',
+      items: [
+        {
+          key: 'cables',
+          label: 'Subsea Cable Systems (8 · Table 4)',
+          swatch: <span className="w-4 border-t-2 border-sky-600" />,
+        },
+        {
+          key: 'datacenters',
+          label: 'Data Centre Ecosystems (9 · Table 5)',
+          swatch: <span className="w-2.5 h-2.5 rounded-[2px] bg-sky-600" />,
+        },
+        {
+          key: 'incidents',
+          label: '2026 GCC Cloud Incidents (Table 7)',
+          swatch: <span className="w-2.5 h-2.5 rotate-45 bg-red-600" />,
+        },
+      ],
+    },
+    {
+      id: 'energy',
+      title: '3 · Energy Integration',
+      icon: <Zap className="w-3.5 h-3.5" />,
+      accent: isDark ? 'text-emerald-300' : 'text-emerald-800',
+      items: [
+        {
+          key: 'energyHubs',
+          label: 'H₂ / Ammonia & PV Hubs (4 · Table 8A)',
+          swatch: <span className="w-2.5 h-2.5 rounded-sm bg-emerald-600" />,
+        },
+        {
+          key: 'pipelines',
+          label: 'Crude & H₂ Pipelines (4 · Table 8B)',
+          swatch: <span className="w-4 border-t-2 border-dashed border-orange-700" />,
+        },
+        {
+          key: 'hvdc',
+          label: 'HVDC Grid Interconnectors (7 · Table 9)',
+          swatch: <span className="w-4 border-t-2 border-emerald-600" />,
+        },
+      ],
+    },
+    {
+      id: 'security',
+      title: '4 · Security & Chokepoints',
+      icon: <Shield className="w-3.5 h-3.5" />,
+      accent: isDark ? 'text-rose-300' : 'text-rose-800',
+      items: [
+        {
+          key: 'chokepoints',
+          label: 'Maritime Chokepoints (Hormuz / Bab / Suez)',
+          swatch: <span className="w-2.5 h-2.5 rotate-45 bg-red-700" />,
+        },
+        {
+          key: 'securityZones',
+          label: 'Defense & Security Frameworks (8 · Table 10)',
+          swatch: <span className="w-2.5 h-2.5 rounded-full bg-indigo-600" />,
+        },
+      ],
+    },
+  ];
+
+  const renderPillarMatrix = () => (
+    <div className="space-y-3">
+      {pillarControls.map((pillar) => {
+        const keys = pillar.items.map((i) => i.key);
+        const activeCount = keys.filter((k) => layers[k]).length;
+        return (
+          <div
+            key={pillar.id}
+            className={`rounded-lg border p-2.5 ${
+              isDark ? 'bg-slate-900/55 border-slate-800/80' : 'bg-slate-50/75 border-slate-200/80'
+            }`}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <button
+                type="button"
+                onClick={() => togglePillar(keys)}
+                className={`flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.12em] font-bold cursor-pointer ${pillar.accent}`}
+              >
+                {pillar.icon}
+                <span>{pillar.title}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => togglePillar(keys)}
+                className={`font-mono text-[8.5px] uppercase px-1.5 py-0.5 rounded border cursor-pointer transition-colors ${
+                  activeCount > 0
+                    ? isDark
+                      ? 'bg-sky-500/20 border-sky-500/40 text-sky-200'
+                      : 'bg-slate-900 border-slate-900 text-white'
+                    : isDark
+                      ? 'border-slate-700 text-slate-400 hover:text-slate-200'
+                      : 'border-slate-300 text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                {activeCount}/{keys.length}
+              </button>
+            </div>
+            <div className="space-y-1">
+              {pillar.items.map((item) => {
+                const on = layers[item.key];
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => toggleLayer(item.key)}
+                    className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left transition-all cursor-pointer ${
+                      on
+                        ? isDark
+                          ? 'bg-slate-800/90 text-slate-100'
+                          : 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200'
+                        : isDark
+                          ? 'text-slate-400 hover:bg-slate-800/40'
+                          : 'text-slate-500 hover:bg-white/70'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="w-4 flex items-center justify-center shrink-0">
+                        {item.swatch}
+                      </span>
+                      <span className="text-[11px] font-sans truncate">{item.label}</span>
+                    </span>
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 transition-colors ${
+                        on
+                          ? isDark
+                            ? 'bg-sky-400'
+                            : 'bg-slate-900'
+                          : isDark
+                            ? 'bg-slate-700'
+                            : 'bg-slate-300'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <h2 className="font-serif font-bold text-base tracking-tight mt-2 text-slate-950 uppercase leading-snug">
-            Corridor Analytics
-          </h2>
+        );
+      })}
+
+      {/* Table 1 Bilateral Goods Trade Strip */}
+      <div
+        className={`rounded-lg border p-2.5 ${
+          isDark ? 'bg-slate-900/55 border-slate-800/80' : 'bg-slate-50/75 border-slate-200/80'
+        }`}
+      >
+        <div className={`font-mono text-[8.5px] uppercase tracking-[0.14em] font-bold mb-2 ${muted}`}>
+          Table 1 · Goods Trade Anchors (2026)
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {TRADE_FLOWS.map((tf) => (
+            <div
+              key={tf.id}
+              title={`${tf.corridor}: ${tf.balance}`}
+              className={`rounded-md p-1.5 border text-center ${
+                isDark ? 'bg-slate-950/70 border-slate-800' : 'bg-white border-slate-200/80'
+              }`}
+            >
+              <div className={`font-mono text-[8px] uppercase ${muted}`}>{tf.corridor}</div>
+              <div className="font-mono text-[10.5px] font-bold mt-0.5">{tf.volume}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderLegendItems = () => (
+    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10px] font-sans">
+      <div className="flex items-center gap-2">
+        <span className="w-5 border-t-2 border-dashed border-[#1d4e89] dark:border-sky-400" />
+        <span className="truncate">IMEC Maritime Leg</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="w-5 border-t-2 border-dotted border-slate-400" />
+        <span className="truncate">Legacy Suez Route</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="w-5 border-t-2 border-slate-800 dark:border-slate-100" />
+        <span className="truncate">Built Rail (UAE/KSA/IL)</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="w-5 border-t-2 border-dashed border-amber-600" />
+        <span className="truncate">Hafeet Rail (~40%)</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="w-5 border-t-2 border-dashed border-rose-700" />
+        <span className="truncate">Missing Rail Gap</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="w-5 border-t-2 border-sky-600" />
+        <span className="truncate">Subsea Cable</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="w-2.5 h-2.5 rounded-full bg-[#0f2942] dark:bg-sky-400 inline-block shrink-0" />
+        <span className="truncate">Core / Bypass Port</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="w-2.5 h-2.5 rotate-45 bg-red-700 inline-block shrink-0" />
+        <span className="truncate">Chokepoint / Strike</span>
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      className={`w-full h-full relative overflow-hidden select-none ${
+        isDark ? 'bg-[#090d16]' : 'bg-[#f4f5f7]'
+      }`}
+    >
+      {/* ── Full-Bleed MapLibre Canvas ── */}
+      <div ref={mapContainerRef} className="w-full h-full absolute inset-0" />
+
+      {/* ── Top-Right Unified Utility Bar (Desktop & Mobile — Never Overlaps Drawer) ── */}
+      <div
+        className={`fixed top-3 right-3 z-[470] flex items-center gap-1.5 pointer-events-auto transition-all`}
+      >
+        {/* Mobile Search Button */}
+        <button
+          type="button"
+          onClick={() => {
+            setMobileSearchOpen((v) => !v);
+            setMobileSheetOpen(false);
+          }}
+          aria-label="Search assets"
+          className={`md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border backdrop-blur-xl shadow-md cursor-pointer ${glass}`}
+        >
+          <Search className="w-4 h-4" />
+        </button>
+
+        {/* Reset Corridor View */}
+        <button
+          type="button"
+          onClick={resetCorridorView}
+          title="Reset Corridor View"
+          className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border backdrop-blur-xl shadow-md font-mono text-[9.5px] uppercase tracking-wider font-semibold transition-colors cursor-pointer ${glass} ${
+            isDark ? 'hover:bg-slate-900' : 'hover:bg-white'
+          }`}
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Reset View</span>
+        </button>
+
+        {/* Light / Dark Editorial Toggle */}
+        <button
+          type="button"
+          onClick={() => setMapTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+          title={isDark ? 'Switch to Light Editorial Basemap' : 'Switch to Dark Matter Basemap'}
+          aria-label="Toggle basemap theme"
+          className={`inline-flex items-center justify-center w-9 h-9 rounded-lg border backdrop-blur-xl shadow-md transition-colors cursor-pointer ${glass} ${
+            isDark ? 'hover:bg-slate-900' : 'hover:bg-white'
+          }`}
+        >
+          {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-slate-700" />}
+        </button>
+
+        {/* Back to Home */}
+        <Link
+          href="/"
+          className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border backdrop-blur-xl shadow-md font-mono text-[9.5px] uppercase tracking-wider font-semibold transition-colors ${glass} ${
+            isDark ? 'hover:bg-slate-900' : 'hover:bg-white'
+          }`}
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Back</span>
+        </Link>
+      </div>
+
+      {/* ── Mobile Compact Title Pill (Top-Left on Mobile) ── */}
+      <div
+        className={`md:hidden fixed top-3 left-3 z-[450] h-9 px-3 rounded-lg border backdrop-blur-xl shadow-md flex items-center gap-2 pointer-events-auto ${glass}`}
+      >
+        <span className="w-2 h-2 rounded-full bg-sky-600 shrink-0" />
+        <span className="font-serif font-bold text-xs tracking-tight">IMEC 2026</span>
+      </div>
+
+      {/* ── Mobile Floating Search Overlay ── */}
+      <AnimatePresence>
+        {mobileSearchOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            className={`md:hidden fixed top-14 inset-x-3 z-[475] rounded-xl border backdrop-blur-xl shadow-xl p-3 pointer-events-auto ${glass}`}
+          >
+            <div className="relative">
+              <Search className={`w-3.5 h-3.5 absolute left-2.5 top-2.5 ${muted}`} />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search ports, rail, cables, energy, security..."
+                className={`w-full pl-8 pr-8 py-2 rounded-lg border text-xs font-sans focus:outline-none ${
+                  isDark
+                    ? 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-500'
+                    : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setMobileSearchOpen(false);
+                }}
+                aria-label="Close search"
+                className={`absolute right-2 top-2 p-0.5 ${muted}`}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {searchResults.length > 0 && (
+              <div className={`mt-2 max-h-56 overflow-y-auto divide-y ${divider}`}>
+                {searchResults.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectAsset(item, true)}
+                    className="w-full py-2 px-1.5 text-left flex items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="font-medium truncate">{item.name}</span>
+                    <span className={`font-mono text-[8.5px] uppercase shrink-0 ${muted}`}>
+                      {ASSET_KIND_LABELS[item.kind]}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── Desktop Floating Left Control HUD (4-Pillar Filter + Search) ── */}
+      <aside
+        aria-label="IMEC Corridor Controls"
+        className={`hidden md:flex fixed top-3 left-3 z-[450] w-[312px] max-h-[calc(100vh-140px)] flex-col rounded-xl border backdrop-blur-xl shadow-xl pointer-events-auto overflow-hidden ${glass}`}
+      >
+        {/* Editorial Title Header */}
+        <div className={`px-4 py-3 border-b flex items-center justify-between gap-2 shrink-0 ${divider}`}>
+          <div>
+            <div className={`font-mono text-[8.5px] uppercase tracking-[0.18em] font-semibold ${muted}`}>
+              IMEC Readiness Atlas · June 2026
+            </div>
+            <h1 className="font-serif font-bold text-[15px] leading-tight mt-0.5">
+              Indo-Mediterranean Corridor
+            </h1>
+          </div>
+          <button
+            type="button"
+            onClick={() => setHudExpanded((v) => !v)}
+            aria-label={hudExpanded ? 'Collapse layers panel' : 'Expand layers panel'}
+            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+              isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+            }`}
+          >
+            {hudExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
         </div>
 
-        {/* Global Search Bar */}
-        <div className="px-5 py-3 border-b border-slate-200/60 bg-slate-50/50">
+        {/* Universal Search */}
+        <div className={`px-3.5 py-2.5 border-b shrink-0 relative ${divider}`}>
           <div className="relative">
-            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <Search className={`w-3.5 h-3.5 absolute left-2.5 top-2.5 ${muted}`} />
             <input
               type="text"
-              placeholder="Filter infrastructure database..."
               value={searchQuery}
+              onFocus={() => setSearchFocused(true)}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white border border-slate-200 pl-8 pr-4 py-1.5 text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:border-slate-400 transition-all font-sans"
+              placeholder="Jump to port, rail, cable, hub, pact..."
+              className={`w-full pl-8 pr-7 py-1.5 rounded-lg border text-[11.5px] font-sans focus:outline-none transition-colors ${
+                isDark
+                  ? 'bg-slate-900/90 border-slate-700/90 text-slate-100 placeholder-slate-500 focus:border-sky-500'
+                  : 'bg-white/95 border-slate-200 text-slate-900 placeholder-slate-400 focus:border-slate-400'
+              }`}
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className={`absolute right-2 top-2 cursor-pointer ${muted}`}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-          {searchResults.length > 0 && (
-            <div className="mt-1 max-h-36 overflow-y-auto bg-white border border-slate-200 rounded-none shadow-sm">
-              {searchResults.map((res, idx) => (
+
+          {searchFocused && searchResults.length > 0 && (
+            <div
+              className={`mt-1.5 max-h-56 overflow-y-auto rounded-lg border shadow-lg divide-y brutalist-scrollbar ${
+                isDark
+                  ? 'bg-slate-950 border-slate-800 divide-slate-800/80'
+                  : 'bg-white border-slate-200 divide-slate-100'
+              }`}
+            >
+              {searchResults.map((item) => (
                 <button
-                  key={idx}
-                  onClick={() => {
-                    setSelectedAsset({ type: res.type, data: res.data });
-                    const center = extractFirstCoordinate(res.data.coordinates);
-                    if (center) {
-                      mapRef.current?.flyTo({ center, zoom: 6.0 });
-                    }
-                  }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-[11px] border-b border-slate-100 last:border-b-0 flex justify-between items-center"
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectAsset(item, true)}
+                  className={`w-full px-2.5 py-2 text-left flex items-center justify-between gap-2 text-[11px] cursor-pointer transition-colors ${
+                    isDark ? 'hover:bg-slate-900' : 'hover:bg-slate-50'
+                  }`}
                 >
-                  <span className="truncate font-sans text-slate-700 font-medium">{res.data.name}</span>
-                  <span className="font-mono text-[8px] text-slate-500 uppercase bg-slate-100 border border-slate-200 px-1 rounded">{res.type}</span>
+                  <span className="font-medium truncate">{item.name}</span>
+                  <span
+                    className={`font-mono text-[8px] uppercase px-1.5 py-0.5 rounded border shrink-0 ${
+                      isDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-400'
+                        : 'bg-slate-50 border-slate-200 text-slate-500'
+                    }`}
+                  >
+                    {ASSET_KIND_LABELS[item.kind]}
+                  </span>
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        {/* Layer Filters list */}
-        <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-4 brutalist-scrollbar">
-          <div>
-            <h3 className="font-mono text-[9px] text-slate-400 uppercase tracking-widest mb-2.5 flex items-center gap-1.5 font-bold">
-              <Layers className="w-3 h-3 text-slate-400" />
-              Corridor Layer Matrices
-            </h3>
-            
-            <div className="flex flex-col gap-1.5">
-              {[
-                { key: 'ports', label: 'Maritime Ports (TEU / MMT)', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-slate-700', icon: <Anchor size={11} className="text-slate-500" /> },
-                { key: 'railways', label: 'Overland Railways (built/prop)', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-slate-600', icon: <Layers size={11} className="text-slate-500" /> },
-                { key: 'datacenters', label: 'Digital Data Ecosystems', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-teal-700', icon: <Database size={11} className="text-slate-500" /> },
-                { key: 'cables', label: 'Subsea Fiber Cables', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-sky-600', icon: <Cpu size={11} className="text-slate-500" /> },
-                { key: 'energy', label: 'Energy pipelines & grids', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-amber-700', icon: <Zap size={11} className="text-slate-500" /> },
-                { key: 'ftas', label: 'Trade Agreements (FTAs)', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-emerald-600', icon: <Users size={11} className="text-slate-500" /> },
-                { key: 'defense', label: 'Defense Shields & Pacts', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-red-700', icon: <Shield size={11} className="text-slate-500" /> }
-              ].map(lyr => (
-                <button
-                  key={lyr.key}
-                  onClick={() => toggleLayer(lyr.key)}
-                  className={`flex items-center justify-between px-3 py-2 border text-left rounded-none transition-all ${
-                    activeLayers[lyr.key]
-                      ? `${lyr.color} border-slate-400 font-bold shadow-sm`
-                      : 'bg-white border-slate-200 text-slate-400 hover:border-slate-300 hover:bg-slate-50/50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-wider">
-                    {lyr.icon}
-                    {lyr.label}
-                  </div>
-                  <span className={`w-1.5 h-1.5 rounded-full ${activeLayers[lyr.key] ? lyr.dotColor : 'bg-slate-200'}`} />
-                </button>
-              ))}
-            </div>
+        {/* 4-Pillar Controls */}
+        {hudExpanded && (
+          <div className="flex-1 overflow-y-auto px-3.5 py-3 brutalist-scrollbar">
+            {renderPillarMatrix()}
           </div>
+        )}
+      </aside>
 
-          {/* Infrastructure Capacity Indicators */}
-          <div className="bg-slate-50 border border-slate-200 p-4 font-mono text-[9px]">
-            <h4 className="text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5 font-bold">
-              <ActivitySquare className="w-3 h-3 text-slate-500" />
-              Sovereign Cargo Metrics
-            </h4>
-            <div className="flex flex-col gap-3">
-              <div>
-                <div className="flex justify-between mb-1 text-slate-600">
-                  <span>Tracked Container Volume</span>
-                  <span className="text-slate-800 font-bold">144.2K TEU/d</span>
-                </div>
-                <div className="w-full h-1 bg-slate-200 overflow-hidden">
-                  <div className="h-full bg-slate-600" style={{ width: '78%' }} />
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between mb-1 text-slate-600">
-                  <span>Energy Pipeline Capacity</span>
-                  <span className="text-slate-800 font-bold">5.8M Bbl/d</span>
-                </div>
-                <div className="w-full h-1 bg-slate-200 overflow-hidden">
-                  <div className="h-full bg-amber-700" style={{ width: '92%' }} />
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between mb-1 text-slate-600">
-                  <span>Digital Grid Bandwidth</span>
-                  <span className="text-slate-800 font-bold">420 Tb/s</span>
-                </div>
-                <div className="w-full h-1 bg-slate-200 overflow-hidden">
-                  <div className="h-full bg-teal-700" style={{ width: '64%' }} />
-                </div>
-              </div>
-            </div>
+      {/* ── Desktop Compact Bottom-Left Legend ── */}
+      <div
+        className={`hidden md:block fixed bottom-3 left-3 z-[440] w-[312px] rounded-xl border backdrop-blur-xl shadow-lg pointer-events-auto overflow-hidden ${glass}`}
+      >
+        <button
+          type="button"
+          onClick={() => setLegendExpanded((v) => !v)}
+          className={`w-full px-3.5 py-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] font-bold cursor-pointer ${muted}`}
+        >
+          <span className="flex items-center gap-1.5">
+            <BookOpen className="w-3 h-3" />
+            Cartographic Legend
+          </span>
+          {legendExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+        </button>
+        {legendExpanded && (
+          <div className={`px-3.5 pb-2.5 pt-1 border-t ${divider}`}>
+            {renderLegendItems()}
           </div>
-        </div>
-
-        {/* Academic Briefing Logs (Clean grey footer) */}
-        <div className="p-4 bg-slate-50 border-t border-slate-200 h-24 flex flex-col justify-center overflow-hidden">
-          <div className="text-[8px] font-mono text-slate-400 uppercase tracking-widest mb-1.5 font-bold">
-            Strategic briefing logs
-          </div>
-          <div className="flex-1 min-w-0 overflow-hidden">
-            <AnimatePresence mode="wait">
-              <motion.p
-                key={tickerIndex}
-                initial={{ opacity: 0, y: 5 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -5 }}
-                transition={{ duration: 0.25 }}
-                className="font-mono text-[9px] text-slate-600 leading-relaxed font-medium"
-              >
-                {NEWS_BULLETINS[tickerIndex]}
-              </motion.p>
-            </AnimatePresence>
-          </div>
-        </div>
+        )}
       </div>
 
-      {/* ── Center Map Canvas ── */}
-      <div className="flex-1 h-full relative">
-        <div ref={mapContainerRef} className="w-full h-full absolute inset-0 bg-slate-100" />
-      </div>
-
-      {/* ── Right Slide-over Drawer (Details Panel) ── */}
-      <AnimatePresence>
-        {selectedAsset && (
-          <motion.div
-            initial={{ opacity: 0, x: 400 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 400 }}
-            transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="fixed inset-y-0 right-0 w-full sm:w-[380px] md:static md:w-[400px] shrink-0 h-full bg-white border-l border-slate-200 z-[450] flex flex-col pointer-events-auto select-none"
+      {/* ── Mobile Floating Bottom Pill ("Layers & Legend") ── */}
+      {!selectedAsset && !mobileSheetOpen && (
+        <div className="md:hidden fixed bottom-4 inset-x-0 z-[450] flex justify-center pointer-events-none">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSheetOpen(true);
+              setMobileSearchOpen(false);
+            }}
+            className={`pointer-events-auto inline-flex items-center gap-2 px-4 py-2.5 rounded-full border backdrop-blur-xl shadow-xl font-mono text-[10px] uppercase tracking-[0.14em] font-semibold cursor-pointer ${glass}`}
           >
-            
-            {/* Header info */}
-            <div className="p-6 border-b border-slate-200 flex flex-col gap-4 bg-slate-50">
-              <div className="flex justify-between items-center">
-                <button
-                  onClick={() => setSelectedAsset(null)}
-                  className="flex items-center gap-1 bg-white border border-slate-200 text-slate-500 hover:text-slate-800 font-mono text-[9px] uppercase tracking-wider px-2.5 py-1.5 hover:bg-slate-50 transition-all shadow-sm cursor-pointer"
-                >
-                  <ArrowLeft size={10} />
-                  Back
-                </button>
-                <button
-                  onClick={() => setSelectedAsset(null)}
-                  className="p-1 hover:bg-slate-200 rounded transition-all text-slate-400 hover:text-slate-700 cursor-pointer"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-              <div>
-                <span className="text-[9px] text-slate-500 font-mono tracking-widest uppercase font-bold flex items-center gap-1.5">
-                  <MapPin size={10} className="text-slate-400" />
-                  Asset Matrix Deep-Dive
-                </span>
-                <h2 className="font-serif font-bold text-base mt-1.5 text-slate-900 uppercase tracking-tight leading-snug">
-                  {selectedAsset.data.name}
-                </h2>
-                <span className="font-mono text-[9px] text-slate-400 uppercase tracking-widest font-semibold mt-0.5 block">
-                  {'country' in selectedAsset.data ? selectedAsset.data.country : 'Multinational Axis'}
-                </span>
-              </div>
+            <Layers className="w-3.5 h-3.5" />
+            <span>4-Pillar Layers & Legend</span>
+          </button>
+        </div>
+      )}
+
+      {/* ── Mobile Slide-Up Layers & Legend Sheet ── */}
+      <AnimatePresence>
+        {mobileSheetOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 40 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 40 }}
+            transition={{ duration: 0.2 }}
+            className={`md:hidden fixed inset-x-3 bottom-3 z-[465] max-h-[68vh] rounded-2xl border backdrop-blur-xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto ${glass}`}
+          >
+            <div className={`px-4 py-3 border-b flex items-center justify-between shrink-0 ${divider}`}>
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] font-bold flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5" />
+                4-Pillar Corridor Controls
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileSheetOpen(false)}
+                aria-label="Close layers sheet"
+                className={`p-1 rounded-lg ${muted}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-
-            {/* Dynamic content rendering based on selected item type */}
-            <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-6 brutalist-scrollbar bg-white">
-              
-              {selectedAsset.type === 'port' && (
-                <div className="flex flex-col gap-5">
-                  <div className="grid grid-cols-2 gap-3 text-center">
-                    <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Max capacity</div>
-                      <div className="text-[12px] font-bold text-slate-800 mt-1">{(selectedAsset.data as PortAsset).capacityText}</div>
-                    </div>
-                    <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Congestion Index</div>
-                      <div className={`text-[12px] font-bold mt-1 ${
-                        (selectedAsset.data as PortAsset).congestion === 'High' ? 'text-red-700' :
-                        (selectedAsset.data as PortAsset).congestion === 'Moderate' ? 'text-amber-700' :
-                        'text-emerald-700'
-                      }`}>
-                        {(selectedAsset.data as PortAsset).congestion}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-2 font-mono text-xs border-t border-slate-200 pt-4">
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">UN/LOCODE Identifier:</span>
-                      <span className="text-slate-800 font-bold">{(selectedAsset.data as PortAsset).unLocode}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Max Draft Depth:</span>
-                      <span className="text-slate-800">{(selectedAsset.data as PortAsset).draft}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Avg Turnaround Metrics:</span>
-                      <span className="text-slate-800">{(selectedAsset.data as PortAsset).turnaround}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Ownership / Operators:</span>
-                      <span className="text-slate-700 text-right truncate max-w-[200px]" title={(selectedAsset.data as PortAsset).ownership}>
-                        {(selectedAsset.data as PortAsset).ownership}
-                      </span>
-                    </div>
-                    <div className="flex justify-between py-1">
-                      <span className="text-slate-400 font-medium">Vessels In Port (24h):</span>
-                      <span className="text-slate-800 font-bold">{(selectedAsset.data as PortAsset).vesselsTracked} Tracked</span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h3 className="text-[9px] font-mono text-slate-500 uppercase tracking-widest mb-2 flex items-center gap-1.5 font-bold">
-                      <Activity className="w-3 h-3 text-slate-400" />
-                      Geoeconomic updates
-                    </h3>
-                    <div className="flex flex-col gap-2">
-                      {(selectedAsset.data as PortAsset).headlines.map((headline, idx) => (
-                        <div key={idx} className="bg-slate-50 border border-slate-200 p-3 font-mono text-[9.5px] leading-relaxed text-slate-650 font-medium">
-                          {headline}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-3 brutalist-scrollbar">
+              {renderPillarMatrix()}
+              <div className={`rounded-lg border p-3 ${isDark ? 'border-slate-800 bg-slate-900/50' : 'border-slate-200 bg-slate-50/75'}`}>
+                <div className={`font-mono text-[8.5px] uppercase tracking-[0.14em] font-bold mb-2 ${muted}`}>
+                  Legend
                 </div>
-              )}
-
-              {selectedAsset.type === 'railway' && (
-                <div className="flex flex-col gap-5">
-                  <div className="grid grid-cols-2 gap-3 text-center">
-                    <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Track Length</div>
-                      <div className="text-[12px] font-bold text-slate-800 mt-1">{(selectedAsset.data as RailwayAsset).length}</div>
-                    </div>
-                    <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Track Gauge</div>
-                      <div className="text-[12px] font-bold text-slate-700 mt-1">{(selectedAsset.data as RailwayAsset).gauge}</div>
-                    </div>
-                  </div>
-
-                  <div className="font-mono text-xs border-t border-slate-200 pt-4">
-                    <h4 className="text-[8.5px] text-slate-400 uppercase mb-1 font-bold">Segment Description</h4>
-                    <p className="font-sans text-[11.5px] text-slate-750 leading-relaxed bg-slate-50 p-3 border border-slate-200">
-                      {(selectedAsset.data as RailwayAsset).provisions}
-                    </p>
-                  </div>
-
-                  <div>
-                    <h3 className="text-[9px] font-mono text-slate-500 uppercase tracking-widest mb-2 flex items-center gap-1.5 font-bold">
-                      <Activity className="w-3 h-3 text-slate-400" />
-                      Infrastructure Developments
-                    </h3>
-                    <div className="flex flex-col gap-2">
-                      {(selectedAsset.data as RailwayAsset).headlines.map((h, idx) => (
-                        <div key={idx} className="bg-slate-50 border border-slate-200 p-3 font-mono text-[9.5px] leading-relaxed text-slate-650 font-medium">
-                          {h}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {selectedAsset.type === 'datacenter' && (
-                <div className="flex flex-col gap-5">
-                  <div className="grid grid-cols-2 gap-3 text-center">
-                    <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Ecosystem Density</div>
-                      <div className="text-[12px] font-bold text-slate-800 mt-1">{(selectedAsset.data as DataCenterAsset).serversCount}</div>
-                    </div>
-                    <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Tier Metrics</div>
-                      <div className="text-[12px] font-bold text-slate-700 mt-1">{(selectedAsset.data as DataCenterAsset).tier}</div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-2 font-mono text-xs border-t border-slate-200 pt-4">
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Dominant Operators:</span>
-                      <span className="text-slate-800 text-right max-w-[220px] truncate" title={(selectedAsset.data as DataCenterAsset).operator}>
-                        {(selectedAsset.data as DataCenterAsset).operator}
-                      </span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Hub Locations:</span>
-                      <span className="text-slate-800 font-medium">{(selectedAsset.data as DataCenterAsset).city}, {(selectedAsset.data as DataCenterAsset).country}</span>
-                    </div>
-                    <div className="flex justify-between py-1">
-                      <span className="text-slate-400 font-medium">Security / Sovereignty Tier:</span>
-                      <span className="text-teal-700 font-bold">{(selectedAsset.data as DataCenterAsset).securityRating}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {selectedAsset.type === 'cable' && (
-                <div className="flex flex-col gap-5">
-                  <div className="bg-slate-50 border border-slate-200 p-4 font-mono text-xs">
-                    <h4 className="text-[8.5px] text-slate-400 uppercase mb-2 font-bold">Landing Core Stations</h4>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(selectedAsset.data as CableAsset).landingPoints.map((pt, idx) => (
-                        <span key={idx} className="bg-white border border-slate-200 px-2 py-0.5 text-[9px] text-slate-700 font-sans shadow-sm font-medium">
-                          {pt}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-2 font-mono text-xs border-t border-slate-200 pt-4">
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Deployment Status:</span>
-                      <span className="text-slate-800 font-bold">{(selectedAsset.data as CableAsset).status}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Consortium Owners:</span>
-                      <span className="text-slate-800 text-right max-w-[220px] truncate" title={(selectedAsset.data as CableAsset).owners}>
-                        {(selectedAsset.data as CableAsset).owners}
-                      </span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Technical Supplier:</span>
-                      <span className="text-slate-800">{(selectedAsset.data as CableAsset).suppliers}</span>
-                    </div>
-                    <div className="flex justify-between py-1">
-                      <span className="text-slate-400 font-medium">Trusted Vetting:</span>
-                      <span className="text-sky-700 font-bold">{(selectedAsset.data as CableAsset).securityRating}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {selectedAsset.type === 'energy' && (
-                <div className="flex flex-col gap-5">
-                  <div className="grid grid-cols-2 gap-3 text-center">
-                    <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Product Type</div>
-                      <div className="text-[12px] font-bold text-amber-700 mt-1">{(selectedAsset.data as EnergyAsset).product}</div>
-                    </div>
-                    <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Throughput Metric</div>
-                      <div className="text-[12px] font-bold text-emerald-700 mt-1">{(selectedAsset.data as EnergyAsset).capacity}</div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-2 font-mono text-xs border-t border-slate-200 pt-4">
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Infrastructure Grid Type:</span>
-                      <span className="text-slate-800 font-bold">{(selectedAsset.data as EnergyAsset).type}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Operational Status:</span>
-                      <span className="text-slate-800">{(selectedAsset.data as EnergyAsset).status}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Connecting Grid Route:</span>
-                      <span className="text-slate-700 text-right max-w-[200px] truncate" title={(selectedAsset.data as EnergyAsset).route}>
-                        {(selectedAsset.data as EnergyAsset).route}
-                      </span>
-                    </div>
-                    <div className="flex justify-between py-1">
-                      <span className="text-slate-400 font-medium">Grid Promoters & Engineering:</span>
-                      <span className="text-slate-700 text-right max-w-[200px] truncate" title={(selectedAsset.data as EnergyAsset).promoters}>
-                        {(selectedAsset.data as EnergyAsset).promoters}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {(selectedAsset.type === 'fta' || selectedAsset.type === 'defense') && (
-                <div className="flex flex-col gap-5">
-                  <div className="bg-slate-50 border border-slate-200 p-4 font-mono text-xs">
-                    <h4 className="text-[8.5px] text-slate-400 uppercase mb-2 font-bold font-mono">Sovereign Signatories</h4>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(selectedAsset.data as AgreementAsset).members.map((m, idx) => (
-                        <span key={idx} className="bg-white border border-slate-200 px-2 py-0.5 text-[9px] text-slate-750 font-sans shadow-sm font-medium">
-                          {m}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-3 font-mono text-xs border-t border-slate-200 pt-4">
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Treaty Type:</span>
-                      <span className="text-slate-800 font-bold">{(selectedAsset.data as AgreementAsset).type}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-400 font-medium">Signing / Launch Year:</span>
-                      <span className="text-slate-800">{(selectedAsset.data as AgreementAsset).signedYear}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-400 uppercase text-[8px] block mb-0.5 font-bold">Core Provisions</span>
-                      <span className="text-slate-700 font-sans text-xs bg-slate-50 p-2.5 border border-slate-200 block leading-relaxed">
-                        {(selectedAsset.data as AgreementAsset).provisions}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-slate-400 uppercase text-[8px] block mb-0.5 font-bold">Geopolitical & Economic Benefits</span>
-                      <span className="text-slate-700 font-sans text-xs bg-slate-50 p-2.5 border border-slate-200 block leading-relaxed">
-                        {(selectedAsset.data as AgreementAsset).benefits}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h3 className="text-[9px] font-mono text-slate-500 uppercase tracking-widest mb-2 flex items-center gap-1.5 font-bold">
-                      <Activity className="w-3 h-3 text-slate-400" />
-                      Treaty Developments
-                    </h3>
-                    <div className="flex flex-col gap-2">
-                      {(selectedAsset.data as AgreementAsset).developments.map((dev, idx) => (
-                        <div key={idx} className="bg-slate-50 border border-slate-200 p-3 font-mono text-[9.5px] leading-relaxed text-slate-650 font-medium">
-                          {dev}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Focus Button */}
-              {selectedAsset.data.coordinates && (
-                <button
-                  onClick={() => {
-                    const map = mapRef.current;
-                    if (!map) return;
-
-                    const coords = extractFirstCoordinate(selectedAsset.data.coordinates);
-                    if (!coords) return;
-
-                    map.flyTo({
-                      center: coords,
-                      zoom: selectedAsset.type === 'port' ? 7.5 : 5.0,
-                      speed: 1.0
-                    });
-                  }}
-                  className="w-full py-2 bg-slate-800 hover:bg-slate-900 border border-slate-800 text-xs font-mono font-bold uppercase tracking-widest text-center text-white transition-all select-none"
-                >
-                  Focus Coordinates
-                </button>
-              )}
+                {renderLegendItems()}
+              </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* ── Glassmorphic Asset Detail Drawer (Desktop Right / Mobile Bottom Sheet) ── */}
+      <AssetDetailDrawer
+        asset={selectedAsset}
+        isDark={isDark}
+        onClose={() => setSelectedAsset(null)}
+        onFocus={focusAsset}
+      />
     </div>
   );
 }

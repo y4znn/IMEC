@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Utility scripts (CommonJS, not part of Next.js build)
     "scripts/**",
+    "public/maplibre/**",
     "app.js",
     "index.html",
   ]),
