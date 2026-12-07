@@ -6,4 +6,4 @@ if (!apiKey) {
   console.warn('RESEND_API_KEY is missing from environment variables');
 }
 
-export const resend = apiKey ? new Resend(apiKey) : null as any;
+export const resend: Resend | null = apiKey ? new Resend(apiKey) : null;

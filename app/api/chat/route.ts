@@ -43,7 +43,7 @@ export async function POST(req: Request) {
                         return resolve(NextResponse.json({ error: parsed.error }, { status: 500 }));
                     }
                     return resolve(NextResponse.json({ answer: parsed.answer }));
-                } catch (e) {
+                } catch {
                     console.error("Failed to parse JSON from Python script:", outputData);
                     return resolve(NextResponse.json({ error: 'Invalid response from intelligence engine.' }, { status: 500 }));
                 }

@@ -53,7 +53,7 @@ export default function ProfileClient({ storyData }: ProfileClientProps) {
                                 {data.bioHeading}
                             </div>
                         </div>
-                        <div className="text-gray-755 leading-relaxed font-light text-sm md:text-base font-serif whitespace-pre-wrap">
+                        <div className="text-gray-700 leading-relaxed font-light text-sm md:text-base font-serif whitespace-pre-wrap">
                             {data.executive_bio}
                         </div>
                     </div>

@@ -50,14 +50,16 @@ export async function POST(request: NextRequest) {
         })
       );
 
-      await resend.emails.send({
-        from: fromEmail,
-        to: email,
-        subject: 'Welcome to IMEC Radar Daily Briefing',
-        html,
-      });
+      if (resend) {
+        await resend.emails.send({
+          from: fromEmail,
+          to: email,
+          subject: 'Welcome to IMEC Radar Daily Briefing',
+          html,
+        });
 
-      console.log(`[Subscribe] Welcome email sent to ${email}`);
+        console.log(`[Subscribe] Welcome email sent to ${email}`);
+      }
     } catch (resendError) {
       console.error('[Subscribe] Email send warning (continuing):', resendError);
       // We continue because the user is successfully added to the audience

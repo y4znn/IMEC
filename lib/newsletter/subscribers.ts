@@ -10,13 +10,13 @@ const AUDIENCE_ID = process.env.RESEND_AUDIENCE_ID;
  */
 export async function getSubscribers(): Promise<string[]> {
   try {
-    if (!AUDIENCE_ID) {
-      console.warn('[Subscribers] RESEND_AUDIENCE_ID is not configured');
+    if (!AUDIENCE_ID || !resend) {
+      console.warn('[Subscribers] RESEND_AUDIENCE_ID or RESEND_API_KEY is not configured');
       return [];
     }
     const { data, error } = await resend.contacts.list({ audienceId: AUDIENCE_ID });
     if (error || !data) return [];
-    return data.data.map((contact: any) => contact.email);
+    return data.data.map((contact) => contact.email);
   } catch (err) {
     console.error('[Subscribers] List fetch error:', err);
     return [];
@@ -29,11 +29,11 @@ export async function getSubscribers(): Promise<string[]> {
  */
 export async function getAllSubscribers(): Promise<Subscriber[]> {
   try {
-    if (!AUDIENCE_ID) return [];
+    if (!AUDIENCE_ID || !resend) return [];
     const { data, error } = await resend.contacts.list({ audienceId: AUDIENCE_ID });
     if (error || !data) return [];
     
-    return data.data.map((contact: any) => ({
+    return data.data.map((contact) => ({
       email: contact.email,
       subscribedAt: contact.created_at,
       confirmed: !contact.unsubscribed,
@@ -48,8 +48,8 @@ export async function getAllSubscribers(): Promise<Subscriber[]> {
  */
 export async function addSubscriber(email: string): Promise<{ success: boolean; existing: boolean }> {
   try {
-    if (!AUDIENCE_ID) {
-      console.warn('[Subscribers] Redirecting to direct email send (no Audience ID configured)');
+    if (!AUDIENCE_ID || !resend) {
+      console.warn('[Subscribers] Redirecting to direct email send (no Audience ID or Resend client configured)');
       return { success: true, existing: false };
     }
 
@@ -64,7 +64,7 @@ export async function addSubscriber(email: string): Promise<{ success: boolean; 
 
     if (error) {
       // Check if it's "Contact already exists" error
-      const errObj = error as Record<string, unknown>;
+      const errObj = error as unknown as Record<string, unknown>;
       if (errObj.name === 'contact_already_exists' || errObj.code === 422) {
         return { success: true, existing: true };
       }
@@ -86,7 +86,7 @@ export async function addSubscriber(email: string): Promise<{ success: boolean; 
  */
 export async function removeSubscriber(email: string): Promise<boolean> {
   try {
-    if (!AUDIENCE_ID) return false;
+    if (!AUDIENCE_ID || !resend) return false;
     
     // In Resend, we usually update the contact to unsubscribed: true 
     // rather than deleting to maintain history, but for simplicity here we delete if found.
@@ -94,7 +94,7 @@ export async function removeSubscriber(email: string): Promise<boolean> {
     
     // First, find the contact to get its ID
     const { data: contacts } = await resend.contacts.list({ audienceId: AUDIENCE_ID });
-    const contact = contacts?.data.find((c: any) => c.email.toLowerCase() === email.toLowerCase());
+    const contact = contacts?.data.find((c) => c.email.toLowerCase() === email.toLowerCase());
     
     if (contact) {
       await resend.contacts.remove({

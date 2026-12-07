@@ -923,6 +923,31 @@ const NEWS_BULLETINS = [
   'HYDROGEN: Algeria-Italy SoutH2 green hydrogen corridor files design updates to EU Commission.'
 ];
 
+type AssetData =
+  | PortAsset
+  | RailwayAsset
+  | DataCenterAsset
+  | CableAsset
+  | EnergyAsset
+  | AgreementAsset;
+
+interface SelectedAsset {
+  type: string;
+  data: AssetData;
+}
+
+function extractFirstCoordinate(coordinates: AssetData['coordinates']): [number, number] | null {
+  if (!Array.isArray(coordinates) || coordinates.length === 0) return null;
+  if (typeof coordinates[0] === 'number' && typeof coordinates[1] === 'number') {
+    return [coordinates[0], coordinates[1]];
+  }
+  const first = coordinates[0];
+  if (Array.isArray(first)) {
+    return extractFirstCoordinate(first as AssetData['coordinates']);
+  }
+  return null;
+}
+
 export default function ImecMap() {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
@@ -941,7 +966,7 @@ export default function ImecMap() {
   });
 
   const [mapStyle, setMapStyle] = useState<'dark' | 'light'>('light');
-  const [selectedAsset, setSelectedAsset] = useState<{ type: string; data: any } | null>(null);
+  const [selectedAsset, setSelectedAsset] = useState<SelectedAsset | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [tickerIndex, setTickerIndex] = useState(0);
   const [mapLoaded, setMapLoaded] = useState(false);
@@ -1304,16 +1329,24 @@ export default function ImecMap() {
     });
   }, [activeLayers.ports, zoomLevel, selectedAsset]);
 
+  const addMapLayersRef = useRef(addMapLayersAndSources);
+  const updatePortMarkersRef = useRef(updatePortMarkers);
+  useEffect(() => {
+    addMapLayersRef.current = addMapLayersAndSources;
+    updatePortMarkersRef.current = updatePortMarkers;
+  }, [addMapLayersAndSources, updatePortMarkers]);
+
   // ── Effect: Initialize Mapbox ──
   useEffect(() => {
-    if (mapRef.current) return;
+    if (mapRef.current || !mapContainerRef.current) return;
 
-    const styleUrl = mapStyle === 'dark' 
-      ? 'mapbox://styles/mapbox/dark-v11' 
+    const initialStyle = loadedStyleRef.current;
+    const styleUrl = initialStyle === 'dark'
+      ? 'mapbox://styles/mapbox/dark-v11'
       : 'mapbox://styles/mapbox/light-v11';
 
     const map = new mapboxgl.Map({
-      container: mapContainerRef.current!,
+      container: mapContainerRef.current,
       style: styleUrl,
       center: [38.0, 31.0],
       zoom: 3.0,
@@ -1323,12 +1356,11 @@ export default function ImecMap() {
     });
 
     mapRef.current = map;
-    loadedStyleRef.current = mapStyle;
 
     map.on('load', () => {
       setMapLoaded(true);
-      addMapLayersAndSources();
-      updatePortMarkers();
+      addMapLayersRef.current();
+      updatePortMarkersRef.current();
     });
 
     map.on('zoom', () => {
@@ -1337,6 +1369,7 @@ export default function ImecMap() {
 
     return () => {
       markersRef.current.forEach(m => m.remove());
+      markersRef.current = [];
       map.remove();
       mapRef.current = null;
     };
@@ -1349,15 +1382,15 @@ export default function ImecMap() {
 
     if (loadedStyleRef.current !== mapStyle) {
       loadedStyleRef.current = mapStyle;
-      const targetStyle = mapStyle === 'dark' 
-        ? 'mapbox://styles/mapbox/dark-v11' 
+      const targetStyle = mapStyle === 'dark'
+        ? 'mapbox://styles/mapbox/dark-v11'
         : 'mapbox://styles/mapbox/light-v11';
 
       map.setStyle(targetStyle);
       map.once('style.load', () => {
         // Re-add sources and layers because style reload wipes them out
-        addMapLayersAndSources();
-        updatePortMarkers();
+        addMapLayersRef.current();
+        updatePortMarkersRef.current();
       });
     }
   }, [mapStyle, mapLoaded]);
@@ -1392,15 +1425,18 @@ export default function ImecMap() {
   }, [zoomLevel, activeLayers.ports, selectedAsset, updatePortMarkers]);
 
   // ── Search Database Handler ───────────────────────────────
-  const searchResults = useMemo(() => {
+  const searchResults = useMemo<SelectedAsset[]>(() => {
     if (!searchQuery.trim()) return [];
     const q = searchQuery.toLowerCase();
-    const ports = PORTS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'port', data: x }));
-    const rails = RAILWAYS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'railway', data: x }));
-    const dcs = DATA_CENTERS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'datacenter', data: x }));
-    const cables = CABLES_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'cable', data: x }));
-    const energy = ENERGY_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'energy', data: x }));
-    const agreements = AGREEMENTS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'agreement', data: x }));
+    const ports: SelectedAsset[] = PORTS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'port', data: x }));
+    const rails: SelectedAsset[] = RAILWAYS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'railway', data: x }));
+    const dcs: SelectedAsset[] = DATA_CENTERS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'datacenter', data: x }));
+    const cables: SelectedAsset[] = CABLES_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'cable', data: x }));
+    const energy: SelectedAsset[] = ENERGY_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({ type: 'energy', data: x }));
+    const agreements: SelectedAsset[] = AGREEMENTS_DATABASE.filter(x => x.name.toLowerCase().includes(q)).map(x => ({
+      type: x.type === 'FTA' ? 'fta' : 'defense',
+      data: x
+    }));
     
     return [...ports, ...rails, ...dcs, ...cables, ...energy, ...agreements];
   }, [searchQuery]);
@@ -1409,7 +1445,7 @@ export default function ImecMap() {
     <div className="w-full h-full relative flex text-slate-800 font-sans overflow-hidden bg-gray-50">
       
       {/* ── Left Sidebar (Light Academic Theme) ── */}
-      <div className="w-[360px] h-full bg-white border-r border-slate-200 flex flex-col z-[400] select-none pointer-events-auto shadow-sm">
+      <div className="w-[260px] sm:w-[320px] md:w-[360px] shrink-0 h-full bg-white border-r border-slate-200 flex flex-col z-[400] select-none pointer-events-auto shadow-sm">
         
         {/* Academic Header */}
         <div className="p-5 border-b border-slate-200 bg-slate-50">
@@ -1434,7 +1470,7 @@ export default function ImecMap() {
         {/* Global Search Bar */}
         <div className="px-5 py-3 border-b border-slate-200/60 bg-slate-50/50">
           <div className="relative">
-            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-450" />
+            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
             <input
               type="text"
               placeholder="Filter infrastructure database..."
@@ -1445,13 +1481,14 @@ export default function ImecMap() {
           </div>
           {searchResults.length > 0 && (
             <div className="mt-1 max-h-36 overflow-y-auto bg-white border border-slate-200 rounded-none shadow-sm">
-              {searchResults.map((res: any, idx) => (
+              {searchResults.map((res, idx) => (
                 <button
                   key={idx}
                   onClick={() => {
                     setSelectedAsset({ type: res.type, data: res.data });
-                    if (res.data.coordinates && typeof res.data.coordinates[0] === 'number') {
-                      mapRef.current?.flyTo({ center: res.data.coordinates, zoom: 6.0 });
+                    const center = extractFirstCoordinate(res.data.coordinates);
+                    if (center) {
+                      mapRef.current?.flyTo({ center, zoom: 6.0 });
                     }
                   }}
                   className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-[11px] border-b border-slate-100 last:border-b-0 flex justify-between items-center"
@@ -1467,8 +1504,8 @@ export default function ImecMap() {
         {/* Layer Filters list */}
         <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-4 brutalist-scrollbar">
           <div>
-            <h3 className="font-mono text-[9px] text-slate-450 uppercase tracking-widest mb-2.5 flex items-center gap-1.5 font-bold">
-              <Layers className="w-3 h-3 text-slate-450" />
+            <h3 className="font-mono text-[9px] text-slate-400 uppercase tracking-widest mb-2.5 flex items-center gap-1.5 font-bold">
+              <Layers className="w-3 h-3 text-slate-400" />
               Corridor Layer Matrices
             </h3>
             
@@ -1480,7 +1517,7 @@ export default function ImecMap() {
                 { key: 'cables', label: 'Subsea Fiber Cables', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-sky-600', icon: <Cpu size={11} className="text-slate-500" /> },
                 { key: 'energy', label: 'Energy pipelines & grids', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-amber-700', icon: <Zap size={11} className="text-slate-500" /> },
                 { key: 'ftas', label: 'Trade Agreements (FTAs)', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-emerald-600', icon: <Users size={11} className="text-slate-500" /> },
-                { key: 'defense', label: 'Defense Shields & Pacts', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-red-750', icon: <Shield size={11} className="text-slate-500" /> }
+                { key: 'defense', label: 'Defense Shields & Pacts', color: 'border-slate-400 text-slate-800 bg-slate-50', dotColor: 'bg-red-700', icon: <Shield size={11} className="text-slate-500" /> }
               ].map(lyr => (
                 <button
                   key={lyr.key}
@@ -1541,7 +1578,7 @@ export default function ImecMap() {
 
         {/* Academic Briefing Logs (Clean grey footer) */}
         <div className="p-4 bg-slate-50 border-t border-slate-200 h-24 flex flex-col justify-center overflow-hidden">
-          <div className="text-[8px] font-mono text-slate-450 uppercase tracking-widest mb-1.5 font-bold">
+          <div className="text-[8px] font-mono text-slate-400 uppercase tracking-widest mb-1.5 font-bold">
             Strategic briefing logs
           </div>
           <div className="flex-1 min-w-0 overflow-hidden">
@@ -1552,7 +1589,7 @@ export default function ImecMap() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -5 }}
                 transition={{ duration: 0.25 }}
-                className="font-mono text-[9px] text-slate-650 leading-relaxed font-medium"
+                className="font-mono text-[9px] text-slate-600 leading-relaxed font-medium"
               >
                 {NEWS_BULLETINS[tickerIndex]}
               </motion.p>
@@ -1563,7 +1600,7 @@ export default function ImecMap() {
 
       {/* ── Center Map Canvas ── */}
       <div className="flex-1 h-full relative">
-        <div ref={mapContainerRef} className="w-full h-full absolute inset-0 bg-slate-105" />
+        <div ref={mapContainerRef} className="w-full h-full absolute inset-0 bg-slate-100" />
       </div>
 
       {/* ── Right Slide-over Drawer (Details Panel) ── */}
@@ -1574,7 +1611,7 @@ export default function ImecMap() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 400 }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="w-[400px] h-full bg-white border-l border-slate-200 z-[400] flex flex-col pointer-events-auto select-none"
+            className="fixed inset-y-0 right-0 w-full sm:w-[380px] md:static md:w-[400px] shrink-0 h-full bg-white border-l border-slate-200 z-[450] flex flex-col pointer-events-auto select-none"
           >
             
             {/* Header info */}
@@ -1596,13 +1633,13 @@ export default function ImecMap() {
               </div>
               <div>
                 <span className="text-[9px] text-slate-500 font-mono tracking-widest uppercase font-bold flex items-center gap-1.5">
-                  <MapPin size={10} className="text-slate-450" />
+                  <MapPin size={10} className="text-slate-400" />
                   Asset Matrix Deep-Dive
                 </span>
                 <h2 className="font-serif font-bold text-base mt-1.5 text-slate-900 uppercase tracking-tight leading-snug">
                   {selectedAsset.data.name}
                 </h2>
-                <span className="font-mono text-[9px] text-slate-450 uppercase tracking-widest font-semibold mt-0.5 block">
+                <span className="font-mono text-[9px] text-slate-400 uppercase tracking-widest font-semibold mt-0.5 block">
                   {'country' in selectedAsset.data ? selectedAsset.data.country : 'Multinational Axis'}
                 </span>
               </div>
@@ -1615,11 +1652,11 @@ export default function ImecMap() {
                 <div className="flex flex-col gap-5">
                   <div className="grid grid-cols-2 gap-3 text-center">
                     <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-450 uppercase font-semibold">Max capacity</div>
+                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Max capacity</div>
                       <div className="text-[12px] font-bold text-slate-800 mt-1">{(selectedAsset.data as PortAsset).capacityText}</div>
                     </div>
                     <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-450 uppercase font-semibold">Congestion Index</div>
+                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Congestion Index</div>
                       <div className={`text-[12px] font-bold mt-1 ${
                         (selectedAsset.data as PortAsset).congestion === 'High' ? 'text-red-700' :
                         (selectedAsset.data as PortAsset).congestion === 'Moderate' ? 'text-amber-700' :
@@ -1632,32 +1669,32 @@ export default function ImecMap() {
 
                   <div className="flex flex-col gap-2 font-mono text-xs border-t border-slate-200 pt-4">
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">UN/LOCODE Identifier:</span>
+                      <span className="text-slate-400 font-medium">UN/LOCODE Identifier:</span>
                       <span className="text-slate-800 font-bold">{(selectedAsset.data as PortAsset).unLocode}</span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Max Draft Depth:</span>
+                      <span className="text-slate-400 font-medium">Max Draft Depth:</span>
                       <span className="text-slate-800">{(selectedAsset.data as PortAsset).draft}</span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Avg Turnaround Metrics:</span>
+                      <span className="text-slate-400 font-medium">Avg Turnaround Metrics:</span>
                       <span className="text-slate-800">{(selectedAsset.data as PortAsset).turnaround}</span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Ownership / Operators:</span>
+                      <span className="text-slate-400 font-medium">Ownership / Operators:</span>
                       <span className="text-slate-700 text-right truncate max-w-[200px]" title={(selectedAsset.data as PortAsset).ownership}>
                         {(selectedAsset.data as PortAsset).ownership}
                       </span>
                     </div>
                     <div className="flex justify-between py-1">
-                      <span className="text-slate-450 font-medium">Vessels In Port (24h):</span>
-                      <span className="text-slate-850 font-bold">{(selectedAsset.data as PortAsset).vesselsTracked} Tracked</span>
+                      <span className="text-slate-400 font-medium">Vessels In Port (24h):</span>
+                      <span className="text-slate-800 font-bold">{(selectedAsset.data as PortAsset).vesselsTracked} Tracked</span>
                     </div>
                   </div>
 
                   <div>
                     <h3 className="text-[9px] font-mono text-slate-500 uppercase tracking-widest mb-2 flex items-center gap-1.5 font-bold">
-                      <Activity className="w-3 h-3 text-slate-450" />
+                      <Activity className="w-3 h-3 text-slate-400" />
                       Geoeconomic updates
                     </h3>
                     <div className="flex flex-col gap-2">
@@ -1675,17 +1712,17 @@ export default function ImecMap() {
                 <div className="flex flex-col gap-5">
                   <div className="grid grid-cols-2 gap-3 text-center">
                     <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-450 uppercase font-semibold">Track Length</div>
+                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Track Length</div>
                       <div className="text-[12px] font-bold text-slate-800 mt-1">{(selectedAsset.data as RailwayAsset).length}</div>
                     </div>
                     <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-450 uppercase font-semibold">Track Gauge</div>
+                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Track Gauge</div>
                       <div className="text-[12px] font-bold text-slate-700 mt-1">{(selectedAsset.data as RailwayAsset).gauge}</div>
                     </div>
                   </div>
 
                   <div className="font-mono text-xs border-t border-slate-200 pt-4">
-                    <h4 className="text-[8.5px] text-slate-450 uppercase mb-1 font-bold">Segment Description</h4>
+                    <h4 className="text-[8.5px] text-slate-400 uppercase mb-1 font-bold">Segment Description</h4>
                     <p className="font-sans text-[11.5px] text-slate-750 leading-relaxed bg-slate-50 p-3 border border-slate-200">
                       {(selectedAsset.data as RailwayAsset).provisions}
                     </p>
@@ -1693,7 +1730,7 @@ export default function ImecMap() {
 
                   <div>
                     <h3 className="text-[9px] font-mono text-slate-500 uppercase tracking-widest mb-2 flex items-center gap-1.5 font-bold">
-                      <Activity className="w-3 h-3 text-slate-450" />
+                      <Activity className="w-3 h-3 text-slate-400" />
                       Infrastructure Developments
                     </h3>
                     <div className="flex flex-col gap-2">
@@ -1711,28 +1748,28 @@ export default function ImecMap() {
                 <div className="flex flex-col gap-5">
                   <div className="grid grid-cols-2 gap-3 text-center">
                     <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-450 uppercase font-semibold">Ecosystem Density</div>
+                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Ecosystem Density</div>
                       <div className="text-[12px] font-bold text-slate-800 mt-1">{(selectedAsset.data as DataCenterAsset).serversCount}</div>
                     </div>
                     <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-450 uppercase font-semibold">Tier Metrics</div>
+                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Tier Metrics</div>
                       <div className="text-[12px] font-bold text-slate-700 mt-1">{(selectedAsset.data as DataCenterAsset).tier}</div>
                     </div>
                   </div>
 
                   <div className="flex flex-col gap-2 font-mono text-xs border-t border-slate-200 pt-4">
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Dominant Operators:</span>
+                      <span className="text-slate-400 font-medium">Dominant Operators:</span>
                       <span className="text-slate-800 text-right max-w-[220px] truncate" title={(selectedAsset.data as DataCenterAsset).operator}>
                         {(selectedAsset.data as DataCenterAsset).operator}
                       </span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Hub Locations:</span>
-                      <span className="text-slate-850 font-medium">{(selectedAsset.data as DataCenterAsset).city}, {(selectedAsset.data as DataCenterAsset).country}</span>
+                      <span className="text-slate-400 font-medium">Hub Locations:</span>
+                      <span className="text-slate-800 font-medium">{(selectedAsset.data as DataCenterAsset).city}, {(selectedAsset.data as DataCenterAsset).country}</span>
                     </div>
                     <div className="flex justify-between py-1">
-                      <span className="text-slate-450 font-medium">Security / Sovereignty Tier:</span>
+                      <span className="text-slate-400 font-medium">Security / Sovereignty Tier:</span>
                       <span className="text-teal-700 font-bold">{(selectedAsset.data as DataCenterAsset).securityRating}</span>
                     </div>
                   </div>
@@ -1742,7 +1779,7 @@ export default function ImecMap() {
               {selectedAsset.type === 'cable' && (
                 <div className="flex flex-col gap-5">
                   <div className="bg-slate-50 border border-slate-200 p-4 font-mono text-xs">
-                    <h4 className="text-[8.5px] text-slate-450 uppercase mb-2 font-bold">Landing Core Stations</h4>
+                    <h4 className="text-[8.5px] text-slate-400 uppercase mb-2 font-bold">Landing Core Stations</h4>
                     <div className="flex flex-wrap gap-1.5">
                       {(selectedAsset.data as CableAsset).landingPoints.map((pt, idx) => (
                         <span key={idx} className="bg-white border border-slate-200 px-2 py-0.5 text-[9px] text-slate-700 font-sans shadow-sm font-medium">
@@ -1754,22 +1791,22 @@ export default function ImecMap() {
 
                   <div className="flex flex-col gap-2 font-mono text-xs border-t border-slate-200 pt-4">
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Deployment Status:</span>
+                      <span className="text-slate-400 font-medium">Deployment Status:</span>
                       <span className="text-slate-800 font-bold">{(selectedAsset.data as CableAsset).status}</span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Consortium Owners:</span>
+                      <span className="text-slate-400 font-medium">Consortium Owners:</span>
                       <span className="text-slate-800 text-right max-w-[220px] truncate" title={(selectedAsset.data as CableAsset).owners}>
                         {(selectedAsset.data as CableAsset).owners}
                       </span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Technical Supplier:</span>
+                      <span className="text-slate-400 font-medium">Technical Supplier:</span>
                       <span className="text-slate-800">{(selectedAsset.data as CableAsset).suppliers}</span>
                     </div>
                     <div className="flex justify-between py-1">
-                      <span className="text-slate-450 font-medium">Trusted Vetting:</span>
-                      <span className="text-sky-750 font-bold">{(selectedAsset.data as CableAsset).securityRating}</span>
+                      <span className="text-slate-400 font-medium">Trusted Vetting:</span>
+                      <span className="text-sky-700 font-bold">{(selectedAsset.data as CableAsset).securityRating}</span>
                     </div>
                   </div>
                 </div>
@@ -1779,32 +1816,32 @@ export default function ImecMap() {
                 <div className="flex flex-col gap-5">
                   <div className="grid grid-cols-2 gap-3 text-center">
                     <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-450 uppercase font-semibold">Product Type</div>
+                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Product Type</div>
                       <div className="text-[12px] font-bold text-amber-700 mt-1">{(selectedAsset.data as EnergyAsset).product}</div>
                     </div>
                     <div className="bg-slate-50 border border-slate-200 p-3 font-mono">
-                      <div className="text-[8px] text-slate-450 uppercase font-semibold">Throughput Metric</div>
+                      <div className="text-[8px] text-slate-400 uppercase font-semibold">Throughput Metric</div>
                       <div className="text-[12px] font-bold text-emerald-700 mt-1">{(selectedAsset.data as EnergyAsset).capacity}</div>
                     </div>
                   </div>
 
                   <div className="flex flex-col gap-2 font-mono text-xs border-t border-slate-200 pt-4">
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Infrastructure Grid Type:</span>
+                      <span className="text-slate-400 font-medium">Infrastructure Grid Type:</span>
                       <span className="text-slate-800 font-bold">{(selectedAsset.data as EnergyAsset).type}</span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Operational Status:</span>
+                      <span className="text-slate-400 font-medium">Operational Status:</span>
                       <span className="text-slate-800">{(selectedAsset.data as EnergyAsset).status}</span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Connecting Grid Route:</span>
+                      <span className="text-slate-400 font-medium">Connecting Grid Route:</span>
                       <span className="text-slate-700 text-right max-w-[200px] truncate" title={(selectedAsset.data as EnergyAsset).route}>
                         {(selectedAsset.data as EnergyAsset).route}
                       </span>
                     </div>
                     <div className="flex justify-between py-1">
-                      <span className="text-slate-450 font-medium">Grid Promoters & Engineering:</span>
+                      <span className="text-slate-400 font-medium">Grid Promoters & Engineering:</span>
                       <span className="text-slate-700 text-right max-w-[200px] truncate" title={(selectedAsset.data as EnergyAsset).promoters}>
                         {(selectedAsset.data as EnergyAsset).promoters}
                       </span>
@@ -1816,7 +1853,7 @@ export default function ImecMap() {
               {(selectedAsset.type === 'fta' || selectedAsset.type === 'defense') && (
                 <div className="flex flex-col gap-5">
                   <div className="bg-slate-50 border border-slate-200 p-4 font-mono text-xs">
-                    <h4 className="text-[8.5px] text-slate-450 uppercase mb-2 font-bold font-mono">Sovereign Signatories</h4>
+                    <h4 className="text-[8.5px] text-slate-400 uppercase mb-2 font-bold font-mono">Sovereign Signatories</h4>
                     <div className="flex flex-wrap gap-1.5">
                       {(selectedAsset.data as AgreementAsset).members.map((m, idx) => (
                         <span key={idx} className="bg-white border border-slate-200 px-2 py-0.5 text-[9px] text-slate-750 font-sans shadow-sm font-medium">
@@ -1828,21 +1865,21 @@ export default function ImecMap() {
 
                   <div className="flex flex-col gap-3 font-mono text-xs border-t border-slate-200 pt-4">
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Treaty Type:</span>
+                      <span className="text-slate-400 font-medium">Treaty Type:</span>
                       <span className="text-slate-800 font-bold">{(selectedAsset.data as AgreementAsset).type}</span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-450 font-medium">Signing / Launch Year:</span>
+                      <span className="text-slate-400 font-medium">Signing / Launch Year:</span>
                       <span className="text-slate-800">{(selectedAsset.data as AgreementAsset).signedYear}</span>
                     </div>
                     <div>
-                      <span className="text-slate-450 uppercase text-[8px] block mb-0.5 font-bold">Core Provisions</span>
+                      <span className="text-slate-400 uppercase text-[8px] block mb-0.5 font-bold">Core Provisions</span>
                       <span className="text-slate-700 font-sans text-xs bg-slate-50 p-2.5 border border-slate-200 block leading-relaxed">
                         {(selectedAsset.data as AgreementAsset).provisions}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-450 uppercase text-[8px] block mb-0.5 font-bold">Geopolitical & Economic Benefits</span>
+                      <span className="text-slate-400 uppercase text-[8px] block mb-0.5 font-bold">Geopolitical & Economic Benefits</span>
                       <span className="text-slate-700 font-sans text-xs bg-slate-50 p-2.5 border border-slate-200 block leading-relaxed">
                         {(selectedAsset.data as AgreementAsset).benefits}
                       </span>
@@ -1851,7 +1888,7 @@ export default function ImecMap() {
 
                   <div>
                     <h3 className="text-[9px] font-mono text-slate-500 uppercase tracking-widest mb-2 flex items-center gap-1.5 font-bold">
-                      <Activity className="w-3 h-3 text-slate-450" />
+                      <Activity className="w-3 h-3 text-slate-400" />
                       Treaty Developments
                     </h3>
                     <div className="flex flex-col gap-2">
@@ -1871,14 +1908,12 @@ export default function ImecMap() {
                   onClick={() => {
                     const map = mapRef.current;
                     if (!map) return;
-                    
-                    const coords = 
-                      typeof selectedAsset.data.coordinates[0] === 'number' 
-                        ? selectedAsset.data.coordinates
-                        : selectedAsset.data.coordinates[0];
+
+                    const coords = extractFirstCoordinate(selectedAsset.data.coordinates);
+                    if (!coords) return;
 
                     map.flyTo({
-                      center: coords as [number, number],
+                      center: coords,
                       zoom: selectedAsset.type === 'port' ? 7.5 : 5.0,
                       speed: 1.0
                     });
