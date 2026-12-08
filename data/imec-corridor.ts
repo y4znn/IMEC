@@ -1891,6 +1891,124 @@ export const SECURITY_MECHANISMS: SecurityMechanism[] = [
   },
 ];
 
+// ── National Visions & Strategic Interests ────────────────────────────────
+export interface NationalVision {
+  id: string;
+  country: string;
+  shortCountry: string;
+  vision: string;
+  explanation: string;
+  announcedDate: string;
+  announcedNote?: string;
+  center: [number, number];
+  bounds: [[number, number], [number, number]];
+}
+
+export const NATIONAL_VISIONS: NationalVision[] = [
+  {
+    id: 'vision-india-viksit',
+    country: 'India',
+    shortCountry: 'India',
+    vision: 'Viksit Bharat @2047',
+    explanation:
+      'Blueprint to transform India into a developed economy by its 100th year of independence through manufacturing, exports, and digital public infrastructure.',
+    announcedDate: 'December 11, 2023',
+    announcedNote: 'Formal launch; initiated 2022–2023',
+    center: [75.5, 20.5],
+    bounds: [
+      [67.5, 11.0],
+      [85.0, 28.5],
+    ],
+  },
+  {
+    id: 'vision-india-maritime',
+    country: 'India',
+    shortCountry: 'India',
+    vision: 'Maritime India Vision 2030',
+    explanation:
+      '10-year plan to overhaul ports, boost cargo capacity to 2,600M tonnes, and build mega-transshipment hubs (e.g., Vadhavan) to anchor global trade.',
+    announcedDate: 'November 2020',
+    center: [71.8, 20.5],
+    bounds: [
+      [67.5, 14.5],
+      [83.5, 24.5],
+    ],
+  },
+  {
+    id: 'vision-uae-2031',
+    country: 'UAE',
+    shortCountry: 'UAE',
+    vision: 'We the UAE 2031',
+    explanation:
+      'National strategy to double GDP, position the UAE as a premier global trade/logistics hub, and lead in AI, cloud, and digital economy exports.',
+    announcedDate: 'November 22, 2022',
+    center: [54.8, 24.5],
+    bounds: [
+      [51.4, 22.6],
+      [56.8, 26.2],
+    ],
+  },
+  {
+    id: 'vision-ksa-2030',
+    country: 'Saudi Arabia',
+    shortCountry: 'Saudi Arabia',
+    vision: 'Saudi Vision 2030',
+    explanation:
+      'Economic diversification away from oil by turning KSA into a tri-continental logistics, green hydrogen, and regional cloud/data center hub.',
+    announcedDate: 'April 25, 2016',
+    center: [44.5, 24.5],
+    bounds: [
+      [35.0, 18.0],
+      [51.8, 32.0],
+    ],
+  },
+  {
+    id: 'vision-jordan-emv',
+    country: 'Jordan',
+    shortCountry: 'Jordan',
+    vision: 'Economic Modernization Vision (2022–2033)',
+    explanation:
+      '10-year roadmap targeting 1 million new jobs and 5.6% GDP growth by turning Jordan into a regional transit, logistics, and Levant digital buffer hub.',
+    announcedDate: 'June 6, 2022',
+    announcedNote: 'Runs through 2033',
+    center: [36.2, 31.2],
+    bounds: [
+      [34.6, 29.0],
+      [39.2, 33.4],
+    ],
+  },
+  {
+    id: 'vision-israel-2048',
+    country: 'Israel',
+    shortCountry: 'Israel',
+    vision: 'Israel 2048 Vision',
+    explanation:
+      'Centennial strategic frameworks focused on integrating Israel as a regional tech, cybersecurity, and Mediterranean-Red Sea land-bridge hub by its 100th year.',
+    announcedDate: '2023–2026',
+    announcedNote: '75th-anniversary & centennial policy initiatives',
+    center: [34.9, 31.8],
+    bounds: [
+      [33.8, 29.5],
+      [36.2, 33.5],
+    ],
+  },
+  {
+    id: 'vision-eu-gateway',
+    country: 'European Union',
+    shortCountry: 'EU',
+    vision: 'EU Global Gateway (2021–2027 / 2030)',
+    explanation:
+      '€300B strategy to build trusted, sustainable physical and digital infrastructure worldwide, securing European digital sovereignty and supply chains.',
+    announcedDate: 'December 1, 2021',
+    announcedNote: 'Aligned with 2030 Digital Decade',
+    center: [12.5, 43.0],
+    bounds: [
+      [2.5, 36.0],
+      [25.5, 51.5],
+    ],
+  },
+];
+
 // ── Unified Search & Selection Union ──────────────────────────────────────
 export type CorridorAsset =
   | MaritimeLeg
