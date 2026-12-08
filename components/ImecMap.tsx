@@ -1306,7 +1306,7 @@ export default function ImecMap() {
       {/* Table 1 Bilateral Trade Flows (clean print table) */}
       <section className={`py-3.5 px-4 ${isDark ? 'bg-[#151820]' : 'bg-gray-50'}`}>
         <div className={`font-mono text-[9px] uppercase tracking-[0.14em] mb-2 ${muted}`}>
-          Goods Trade Volume (Table 1)
+          Goods Trade Volume
         </div>
         <table className="w-full text-[11.5px] font-mono tabular-nums">
           <tbody>

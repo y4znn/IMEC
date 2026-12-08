@@ -132,18 +132,7 @@ export default function AssetDetailDrawer({
             </div>
             <dl>
               <SpecRow label="Country" value={asset.country} isDark={isDark} />
-              <SpecRow
-                label="Classification"
-                value={
-                  asset.role === 'core'
-                    ? 'IMEC Stakeholder Port (Table 2)'
-                    : asset.role === 'hormuz-bypass'
-                      ? 'Oman Bypass Node — Outside Strait of Hormuz (Non-IMEC)'
-                      : 'Levantine Port — Not Integrated into IMEC (p. 13)'
-                }
-                isDark={isDark}
-              />
-              <SpecRow label="Cargo Profile" value={asset.cargoType} isDark={isDark} />
+              <SpecRow label="Port Profile" value={asset.cargoType} isDark={isDark} />
               <SpecRow label="Ownership & Operators" value={asset.ownershipOperators} isDark={isDark} />
             </dl>
             <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
@@ -184,7 +173,7 @@ export default function AssetDetailDrawer({
           <>
             <div className={`p-3 border ${subSurface}`}>
               <div className={`font-mono text-[9px] uppercase tracking-[0.12em] ${muted}`}>
-                Operational Status (Table 3)
+                Operational Status
               </div>
               <div
                 className={`font-mono text-[12px] font-semibold mt-1 ${
@@ -236,7 +225,7 @@ export default function AssetDetailDrawer({
               </div>
             </div>
             <dl>
-              <SpecRow label="Route (Table 4)" value={asset.route} isDark={isDark} />
+              <SpecRow label="Route" value={asset.route} isDark={isDark} />
               <SpecRow label="Ownership" value={asset.ownership} isDark={isDark} />
               <SpecRow label="Status" value={asset.status} isDark={isDark} />
             </dl>
@@ -276,7 +265,7 @@ export default function AssetDetailDrawer({
             {asset.aiHubLawCategories && (
               <div className={`border p-3 space-y-2.5 ${subSurface}`}>
                 <div className={`font-mono text-[9.5px] uppercase tracking-[0.12em] ${muted}`}>
-                  Table 6 — Draft Global AI Hub Law
+                  Draft Global AI Hub Law
                 </div>
                 {asset.aiHubLawCategories.map((cat) => (
                   <div
@@ -309,7 +298,7 @@ export default function AssetDetailDrawer({
               }`}
             >
               <div className="font-mono text-[9.5px] uppercase tracking-[0.12em]">
-                Table 7 — Reported Incident ({asset.date})
+                Reported Incident ({asset.date})
               </div>
               <div className="font-sans text-[12.5px] font-medium mt-1">
                 {asset.location} — Attribution: {asset.attribution}
@@ -329,7 +318,6 @@ export default function AssetDetailDrawer({
           <>
             <dl>
               <SpecRow label="Country" value={asset.region} isDark={isDark} />
-              <SpecRow label="Category (Table 8A)" value={asset.hubCategory} isDark={isDark} />
               <SpecRow label="Renewable Infrastructure" value={asset.renewableInfrastructure} isDark={isDark} />
               <SpecRow label="Output Capacity" value={asset.outputCapacity} isDark={isDark} />
               <SpecRow label="Status" value={asset.status} isDark={isDark} />
@@ -345,7 +333,7 @@ export default function AssetDetailDrawer({
           <>
             <dl>
               <SpecRow label="Type" value={asset.fuelType} isDark={isDark} />
-              <SpecRow label="Route (Table 8B)" value={asset.route} isDark={isDark} />
+              <SpecRow label="Route" value={asset.route} isDark={isDark} />
               <SpecRow label="Status" value={asset.status} isDark={isDark} />
             </dl>
             <p className={`font-serif text-[13.5px] leading-relaxed ${prose}`}>
@@ -359,7 +347,7 @@ export default function AssetDetailDrawer({
           <>
             <div className={`p-3 border ${subSurface}`}>
               <div className={`font-mono text-[9px] uppercase tracking-[0.12em] ${muted}`}>
-                Capacity (Table 9)
+                Capacity
               </div>
               <div className="font-mono text-[13px] font-semibold mt-1">
                 {asset.capacityMW}

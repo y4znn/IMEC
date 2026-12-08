@@ -365,7 +365,7 @@ export const PORTS: PortNode[] = [
     coordinates: [57.751, 19.674],
     maxAnnualCapacity: 'Deep-water SEZ Multi-purpose',
     teuNumeric: 2.0,
-    cargoType: 'Multi-purpose & Energy Bypass Node (Prose p. 9)',
+    cargoType: 'Multi-purpose & Energy Bypass Node',
     ownershipOperators: 'Asyad Group / Port of Duqm Company (Oman–Antwerp JV)',
     expansionNeed: 'Ongoing SEZ Expansion',
     role: 'hormuz-bypass',
@@ -597,7 +597,7 @@ export const PORTS: PortNode[] = [
     expansionNeed: 'Not integrated into IMEC',
     role: 'levantine-alt',
     tier: 3,
-    strategicNotes: 'Listed on p. 13 as a potential Levantine redundancy port, but outside IMEC with limited capacity and political integration hurdles.',
+    strategicNotes: 'Potential Levantine redundancy port, though outside IMEC with limited capacity and political integration hurdles.',
   },
   {
     id: 'port-tripoli',
@@ -631,7 +631,7 @@ export const PORTS: PortNode[] = [
     expansionNeed: 'Not integrated into IMEC',
     role: 'levantine-alt',
     tier: 3,
-    strategicNotes: 'Listed on p. 13 as subject to separate modernization programmes; potential IMEC integration remains uncertain.',
+    strategicNotes: 'Subject to separate modernization programmes; potential IMEC integration remains uncertain.',
   },
   {
     id: 'port-latakia',
@@ -648,7 +648,7 @@ export const PORTS: PortNode[] = [
     expansionNeed: 'Not integrated into IMEC',
     role: 'levantine-alt',
     tier: 3,
-    strategicNotes: 'Listed on p. 13 with >1.0 MTEU/year planned capacity under separate modernization initiatives outside IMEC.',
+    strategicNotes: 'Planned >1.0 MTEU/year capacity under separate modernization initiatives outside IMEC.',
   },
 ];
 
@@ -1203,7 +1203,7 @@ export const DATA_CENTERS: DataCenterEcosystem[] = [
     operationalItLoadMW: '~400 MW',
     operationalNumericMW: 400,
     outlook2030MW: '~1,000–1,500 MW',
-    strategicNotes: 'Shifting from consumer to sovereign regional provider; exposed to kinetic disruption during March–April 2026 drone strikes (see Table 7 incidents).',
+    strategicNotes: 'Shifting from consumer to sovereign regional provider; exposed to kinetic disruption during March–April 2026 drone strikes.',
   },
   {
     id: 'dc-saudi',
@@ -1322,7 +1322,7 @@ export const DATA_CENTERS: DataCenterEcosystem[] = [
     operationalItLoadMW: '~2,730 MW',
     operationalNumericMW: 2730,
     outlook2030MW: '~4,850 MW',
-    strategicNotes: 'Largest established European data-centre market in Table 5 (~2,730 MW operational, scaling to ~4,850 MW by 2030).',
+    strategicNotes: 'Largest established European data-centre market along the corridor (~2,730 MW operational, scaling to ~4,850 MW by 2030).',
   },
 ];
 
@@ -1354,7 +1354,7 @@ export const CLOUD_INCIDENTS: CloudIncidentNode[] = [
     attribution: 'Iran (IRGC)',
     coordinates: [55.14, 25.07],
     strategicNotes:
-      'Illustrates the “resilience paradox”: concentrated cloud hubs are vital for AI and finance yet become kinetic targets during regional escalation (Table 7, Reuters/BBC Mar 2026).',
+      'Illustrates the “resilience paradox”: concentrated cloud hubs are vital for AI and finance yet become kinetic targets during regional escalation (Reuters/BBC, March 2026).',
   },
   {
     id: 'incident-uae-oracle',
@@ -1367,7 +1367,7 @@ export const CLOUD_INCIDENTS: CloudIncidentNode[] = [
     target: 'Oracle facility / building incident (IRGC claimed strikes)',
     attribution: 'Iran (IRGC)',
     coordinates: [55.31, 25.19],
-    strategicNotes: 'Reported April 2026 incident affecting Oracle’s Dubai data centre presence amid Gulf regional hostilities (Table 7).',
+    strategicNotes: 'Reported April 2026 incident affecting Oracle’s Dubai data centre presence amid Gulf regional hostilities.',
   },
   {
     id: 'incident-bahrain-aws',
@@ -1381,7 +1381,7 @@ export const CLOUD_INCIDENTS: CloudIncidentNode[] = [
     attribution: 'Iran (IRGC)',
     coordinates: [50.558, 26.224],
     strategicNotes:
-      'Two Table 7 entries (March 2026): drone/missile damage forcing multi-month repair downtime and underscoring the need for geographically separated redundancy.',
+      'March 2026 drone and missile damage forcing multi-month repair downtime and underscoring the need for geographically separated redundancy.',
   },
 ];
 
@@ -1428,7 +1428,7 @@ export const ENERGY_HUBS: EnergyHubNode[] = [
     outputCapacity: 'No dedicated hydrogen/ammonia chain announced',
     status: 'Operational / grid-connected',
     hubCategory: 'Enabling Renewable Asset',
-    strategicNotes: 'Enabling grid-connected renewable-energy asset rather than a dedicated hydrogen export hub (Table 8A distinction).',
+    strategicNotes: 'Enabling grid-connected renewable-energy asset rather than a dedicated hydrogen export hub.',
   },
   {
     id: 'ehub-kizad',
@@ -1485,7 +1485,7 @@ export const ENERGY_PIPELINES: EnergyPipeline[] = [
     status: 'Operational; bypasses the Strait of Hormuz',
     operational: true,
     strategicNotes:
-      'Only mature resilience asset in Table 8B: bypasses Hormuz, though onward Red Sea exports still face Bab el-Mandeb (southbound) or Suez (northbound).',
+      'Only mature resilience pipeline asset along the corridor: bypasses Hormuz, though onward Red Sea exports still face Bab el-Mandeb (southbound) or Suez (northbound).',
     coordinates: [
       [49.678, 25.937],
       [46.725, 24.64],
